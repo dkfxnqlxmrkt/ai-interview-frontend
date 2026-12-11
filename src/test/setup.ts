@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, vi } from 'vitest'
 import { clearTokens } from '@/auth/token-store'
 import { installAudioContext, installMediaElementStubs, uninstallMediaDevices } from '@/test/media'
 import { server } from '@/test/server'
+import { uninstallSpeechRecognition } from '@/test/speech'
 
 // 백엔드는 호출하지 않는다. 핸들러가 없는 요청은 기록해 테스트 끝에 실패시킨다.
 const unhandled: string[] = []
@@ -26,6 +27,7 @@ afterEach(() => {
   window.localStorage.clear()
   window.sessionStorage.clear()
   uninstallMediaDevices()
+  uninstallSpeechRecognition()
   vi.useRealTimers()
   if (leaked.length > 0) throw new Error(`모킹되지 않은 요청: ${leaked.join(', ')}`)
 })

@@ -2,7 +2,7 @@
 // 세션 상세 API에는 maxQuestions가 없어서, 면접 화면이 새로고침 후에도 첫 질문·maxQuestions를 쓰기 위함이다.
 // 같은 탭 안에서만 유지된다 (sessionStorage).
 
-import type { CreateSessionResponse } from '@/api/types'
+import type { CreateSessionResponse, Question } from '@/api/types'
 
 const KEY_PREFIX = 'ai-interview.session.'
 
@@ -56,4 +56,14 @@ function isCreateSessionResponse(value: unknown): value is CreateSessionResponse
     typeof q.qaLogId === 'number' &&
     typeof q.questionText === 'string'
   )
+}
+
+/**
+ * 진행 중인 질문을 handoff에 반영한다. 새로고침하면 마지막으로 받은 질문부터 이어서 진행한다.
+ * (그 질문에 이미 답변했으면 제출이 409 ANSWER_ALREADY_SUBMITTED가 되고, 화면은 다음 단계로 넘어간다)
+ */
+export function updateSessionHandoffQuestion(sessionId: number, question: Question): void {
+  const session = loadSessionHandoff(sessionId)
+  if (session === null) return
+  saveSessionHandoff({ ...session, question })
 }

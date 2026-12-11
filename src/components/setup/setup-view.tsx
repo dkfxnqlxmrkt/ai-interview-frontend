@@ -12,6 +12,7 @@ import { DeviceCheck } from '@/components/setup/device-check'
 import { useAudioLevel } from '@/hooks/use-audio-level'
 import { useMediaDevices } from '@/hooks/use-media-devices'
 import { EXPERIENCE_LABEL, EXPERIENCE_OPTIONS, OCCUPATION_LABEL, OCCUPATION_OPTIONS } from '@/lib/interview-labels'
+import { ANSWER_TIME_LIMIT_SEC } from '@/lib/interview-config'
 import { cn } from '@/lib/utils'
 
 /** 세션 생성 실패 안내 문구 */
@@ -202,7 +203,7 @@ export function SetupView() {
             <span className="font-medium text-foreground">
               {occupation === null ? '직무 미선택' : OCCUPATION_LABEL[occupation]}
             </span>{' '}
-            · {EXPERIENCE_LABEL[experience]} · 문항당 답변 시간 90초 (꼬리 질문 포함)
+            · {EXPERIENCE_LABEL[experience]} · 문항당 답변 시간 {ANSWER_TIME_LIMIT_SEC}초 (꼬리 질문 포함)
           </p>
           <p id="start-hint" className="text-xs text-muted-foreground" aria-live="polite">
             {starting ? 'AI 면접관이 첫 질문을 준비하고 있습니다...' : hint}

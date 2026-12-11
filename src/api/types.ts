@@ -149,3 +149,51 @@ export type CreateSessionResponse = {
   maxQuestions: number
   question: Question
 }
+
+/** POST .../questions/next 200 응답. 세션 생성 응답의 question과 같은 형식 */
+export type QuestionResponse = Question
+
+/** 문항별 답변 분석 상태 (backend AnalysisStatus). SKIPPED는 종료 시 미답변 문항 */
+export type AnalysisStatus = 'PENDING' | 'ANALYZING' | 'COMPLETED' | 'FAILED' | 'SKIPPED'
+
+/** POST /api/v1/interviews/sessions/{sessionId}/answers 요청. 성공하면 202 본문 없음 */
+export type SubmitAnswerRequest = {
+  qaLogId: number
+  /** 0~5,000자. 빈 문자열은 무응답으로 허용 */
+  answerText: string
+  /** 답변에 걸린 시간(초), 정수 0~120 */
+  answerTimeSec: number
+}
+
+/** POST /api/v1/interviews/sessions/{sessionId}/finish 202 응답. 정상 처리되면 status는 ANALYZING */
+export type FinishSessionResponse = {
+  sessionId: number
+  status: SessionStatus
+}
+
+export type QaLogDetail = {
+  qaLogId: number
+  step: number
+  questionType: QuestionType
+  questionText: string
+  /** 미답변 문항이면 null */
+  answerText: string | null
+  answerTimeSec: number | null
+  analysisStatus: AnalysisStatus | null
+  /** COMPLETED 전에는 항상 null (실전 모드) */
+  score: number | null
+  aiFeedback: string | null
+}
+
+/** GET /api/v1/interviews/sessions/{sessionId} 200 응답 */
+export type SessionDetailResponse = {
+  sessionId: number
+  occupation: Occupation
+  experience: Experience
+  status: SessionStatus
+  /** 오프셋 없는 LocalDateTime 문자열 */
+  createdAt: string
+  finishedAt: string | null
+  completedAt: string | null
+  qaLogs: QaLogDetail[]
+}
