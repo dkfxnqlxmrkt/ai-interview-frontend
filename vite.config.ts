@@ -24,5 +24,7 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     css: false,
+    // Playwright E2E(e2e/)는 vitest가 아닌 npm run test:e2e로 실행한다
+    include: ['src/**/*.test.{ts,tsx}'],
   },
 })
