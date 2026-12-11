@@ -61,6 +61,38 @@ curl localhost:5173/config.js   # window.__APP_CONFIG__ = {"apiBaseUrl":"http://
 - 로컬 backend(`local` 프로필)의 CORS 허용 origin·OAuth 리다이렉트가 `http://localhost:5173` 기준이라, 로컬에서 backend와 붙여 쓸 때는 호스트 5173 포트로 띄운다(`npm run dev`와 동시에 쓸 수 없다).
 - 이 컨테이너를 5173에 띄운 채 `npm run test:e2e`를 돌리면 Playwright가 dev 서버 대신 컨테이너를 재사용한다.
 
+## infra docker compose로 실행
+
+`ai-interview-infra`의 `docker-compose.yml`(AIS-55)에 이 이미지를 쓰는 `frontend` 서비스가 `web` 프로필로 들어 있다. backend·worker까지 컨테이너로 한 번에 띄울 때 쓴다. 서비스 구성의 원본은 infra `docker-compose.yml`·`CLAUDE.md`다.
+
+```bash
+# ai-interview-infra 레포 루트에서
+docker compose --profile app --profile web up -d --build   # postgres·kafka + backend·worker + frontend
+docker compose --profile web up -d --build                 # 같은 결과 (backend·worker는 web 프로필에도 들어 있다)
+docker compose --profile app --profile web ps              # 상태 (healthy 확인)
+docker compose --profile app --profile web stop frontend   # frontend만 중지 (dev 서버로 돌아갈 때)
+```
+
+| 항목 | 값 |
+| --- | --- |
+| 빌드 컨텍스트 | `../ai-interview-frontend`(이 레포 루트의 `Dockerfile`) → 이미지 `ai-interview-frontend:local`, 컨테이너 `ai-interview-frontend` |
+| 포트 | 호스트 `5173` → 컨테이너 `8080` (backend CORS 허용 origin·OAuth 리다이렉트가 `http://localhost:5173` 기준) |
+| `API_BASE_URL` | compose가 `http://localhost:8080`을 넣는다. 브라우저가 직접 부르는 주소라 compose 네트워크 이름(`backend`)이 아니라 호스트 기준 주소다 |
+| 의존 | `backend`가 healthy가 된 뒤 시작한다 |
+| healthcheck | `wget`으로 `http://127.0.0.1:8080/healthz` |
+
+- **Vite dev 서버(`npm run dev`)와 5173을 동시에 쓸 수 없다.** 평소 개발은 dev 서버를 쓰고, 컨테이너를 띄웠다면 `stop frontend` 후 dev 서버를 띄운다. 반대로 dev 서버가 떠 있으면 frontend 컨테이너가 포트를 잡지 못해 시작하지 않는다.
+- 이 레포 소스를 바꾼 뒤 컨테이너에 반영하려면 `--build`로 다시 띄운다(이미지에 빌드 결과가 들어간다).
+- 비밀값(`DB_PASSWORD`, `JWT_SECRET`, `GOOGLE_CLIENT_*` 등)은 backend·worker가 infra `.env`에서 읽는다. frontend 컨테이너는 비밀값을 쓰지 않는다.
+
+### E2E를 컨테이너 대상으로 돌리기
+
+`playwright.config.ts`의 `webServer`는 `reuseExistingServer: true`라, 5173에 떠 있는 frontend 컨테이너를 dev 서버 대신 그대로 쓴다.
+
+- worker LLM 모드를 `E2E_LLM_MODE`에 맞춘다. compose의 worker는 `LLM_PROVIDER`를 셸 변수 → infra `.env` → `ollama` 순서로 정하므로, 기본 fake 모드는 `LLM_PROVIDER=fake docker compose --profile web up -d --build`로 띄운다. 시작 점검(`e2e/global-setup.ts`)이 worker `/health/llm`을 확인해 다르면 바로 실패한다.
+- compose의 worker는 `OLLAMA_BASE_URL`을 `http://host.docker.internal:11434`로 고정하므로, outage 모드(`OLLAMA_BASE_URL=http://127.0.0.1:1`)는 compose 그대로는 만들 수 없다. outage 모드는 compose worker를 멈추고(`stop worker`, 8000 포트를 비운다) [e2e/README.md](../e2e/README.md)대로 worker를 호스트에서 띄운다.
+- 컨테이너에는 테스트 대상 소스가 빌드 시점에 들어가므로, 바꾼 코드를 E2E로 확인하려면 먼저 `--build`로 이미지를 다시 만든다.
+
 ## 측정값 (2026-12-12, Docker 29.10)
 
 | 항목 | 값 |
