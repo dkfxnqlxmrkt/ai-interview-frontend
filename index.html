@@ -13,6 +13,8 @@
     <link rel="icon" href="/icon-dark-32x32.png" media="(prefers-color-scheme: dark)" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-icon.png" />
+    <!-- 런타임 설정(window.__APP_CONFIG__). 앱 번들보다 먼저 읽는다. 컨테이너가 시작할 때 다시 쓴다 (docs/docker.md) -->
+    <script src="/config.js"></script>
     <title>ai-interview | AI 모의 면접 &amp; 피드백 코칭</title>
   </head>
   <body class="font-sans antialiased">
