@@ -1,0 +1,136 @@
+# CLAUDE.md
+
+AI 면접 시스템의 React 프론트엔드 레포지토리. 로그인 → 면접 대기실 → 실시간 STT 면접 → SSE 리포트 알림 → 코칭 리포트 대시보드까지 사용자 화면을 담당한다. (멀티레포 구성: `ai-interview-backend`(Core API), `ai-interview-worker`, `ai-interview-data-pipeline`, `ai-interview-infra`는 같은 상위 디렉터리에 있다)
+
+## 역할
+
+| 화면 | Jira | 내용 |
+| --- | --- | --- |
+| 로그인·대기실 | AIS-24 (8-2) | Google OAuth 로그인, JWT 저장·갱신, `getUserMedia` 캠·마이크 점검, 직무·경력 선택 후 세션 생성 |
+| 실시간 면접 | AIS-25 (8-3) | `Web Speech API` 한국어 STT, 침묵 감지·타이머 자동 제출, 꼬리질문 배지, 텍스트 입력 폴백 |
+| 리포트·이력 | AIS-26 (8-4) | SSE(`REPORT_READY`/`REPORT_FAILED`) 알림, 종합 코칭 리포트 대시보드, 재분석, 과거 면접 이력 |
+
+**API 계약(REST·SSE 요청·응답, 에러 코드, 세션 상태)은 [.claude/references/contracts.md](.claude/references/contracts.md)에 정리한다.** 코드를 쓰기 전에 해당 절을 읽는다. 원본은 Confluence AIS 스페이스(3-2 REST·SSE API, 5-1 화면 설계서)이며, 둘이 다르면 Confluence를 따르고 `/spec-sync`로 요약을 갱신한다. (파일이 아직 없으면 `/spec-sync`로 처음 만든다)
+
+## 기술 스택
+
+- React 19 + TypeScript, **Vite SPA** (Next.js 아님 — v0 Next.js 소스를 AIS-52에서 전환). 배포는 nginx 정적 서빙(AIS-45)
+- 라우팅: React Router (`react-router`, `createBrowserRouter`). 라우트 표는 `src/routes.tsx`
+- UI: Tailwind CSS v4(`@tailwindcss/vite`), `shadcn/ui`(style `base-nova`, `@base-ui/react` 기반), `lucide-react`, `sonner`(토스트)
+- 폰트: Fontsource(`@fontsource/noto-sans-kr`, `@fontsource/jetbrains-mono`), `src/main.tsx`에서 불러온다
+- 페이지 제목: React 19 `<title>` 요소를 페이지 컴포넌트에서 렌더링한다 (react-helmet 등 쓰지 않음)
+- SSE(예정): `@microsoft/fetch-event-source` (`Authorization` 헤더 필요 — 기본 `EventSource`는 헤더를 못 보냄)
+- 테스트: Vitest + Testing Library + jsdom
+- 포맷·린트: Prettier(`prettier-plugin-tailwindcss`로 클래스 정렬), ESLint(flat config, typescript-eslint, react-hooks, react-refresh)
+- 패키지 매니저: **npm** (`package-lock.json`). pnpm·yarn으로 설치하지 않는다
+
+## 검증 명령
+
+스킬(`/commit`, `/pr`, `/implement`)과 에이전트는 이 절의 명령을 쓴다. 명령이 바뀌면 이 절만 고친다.
+
+```bash
+npm install            # 의존성 (lockfile 기준 재현은 npm ci)
+npm run dev            # 로컬 실행 http://localhost:5173 (Core API http://localhost:8080)
+npm run lint           # ESLint
+npm run format:check   # Prettier 검사 (고치기: npm run format)
+npm run typecheck      # 타입 검사 (tsc -b)
+npm test               # 테스트 (vitest run). 단일: npx vitest run <파일> -t '<이름>'
+npm run build          # 프로덕션 빌드 (tsc -b && vite build → dist/)
+```
+
+- 출력은 짧게 본다. 실패 재확인은 파일·테스트 이름으로 범위를 좁히고, 긴 출력은 `| tail -30` 등으로 자른다.
+- 테스트에서 백엔드는 호출하지 않는다. API는 모킹(MSW 등)하고, `getUserMedia`·`SpeechRecognition`·SSE는 가짜 구현으로 바꾼다.
+- 라우트 테스트는 `createMemoryRouter(routes, { initialEntries })`로 렌더링한다. (`src/routes.test.tsx`)
+- dev 서버 포트는 5173 고정(`strictPort`)이다. 이미 쓰고 있으면 실패하므로 띄운 서버는 끝나면 종료한다.
+
+## 환경변수
+
+`.env.example`을 `.env.local`로 복사해 쓴다. 타입은 `src/vite-env.d.ts`의 `ImportMetaEnv`에 함께 추가한다.
+
+| 키 | 기본값(로컬) | 설명 |
+| --- | --- | --- |
+| `VITE_API_BASE_URL` | `http://localhost:8080` | Core API 주소 |
+
+- `VITE_*` 변수는 빌드 시 번들에 들어가는 공개값이다. 비밀값을 넣지 않는다.
+- Claude는 `.env`를 읽지 않고(권한 규칙으로 차단) 커밋하지 않는다.
+- backend `local` 프로필 기본값과 맞춘다: 프론트 주소 `http://localhost:5173`(CORS 허용 origin), OAuth 로그인 후 리다이렉트 `http://localhost:5173/oauth2/callback`, Core API `http://localhost:8080`. 포트·경로를 바꾸면 backend의 `CORS_ALLOWED_ORIGINS`·`OAUTH2_REDIRECT_URI`도 바꿔야 한다.
+
+## 프로젝트 구조
+
+```
+index.html               # SPA 진입 HTML (메타·파비콘)
+src/
+  main.tsx               # 라우터 생성, 폰트·전역 CSS 로드
+  routes.tsx             # 라우트 표 (/ → /login, /login, /setup, /interview, /report, /history, * → /login)
+  root-layout.tsx        # 공통 레이아웃 (AppProvider, 헤더, <Outlet/>, 토스트)
+  index.css              # Tailwind·shadcn 테마 변수
+  pages/                 # 라우트별 페이지 (<title> + 화면 컴포넌트 조합)
+  components/
+    ui/                  # shadcn/ui 생성 컴포넌트 (꼭 필요할 때만 수정)
+    login/ setup/ interview/ report/ history/   # 화면별 컴포넌트
+    app-context.ts  app-provider.tsx            # 사용자·알림 상태 (v0 데모, AIS-24에서 실제 인증으로 교체)
+    site-header.tsx  media-preview.tsx  test-controls.tsx  sse-test-button.tsx
+  lib/                   # utils(cn), mock-data(v0 가짜 데이터, 연동 시 제거)
+  test/setup.ts          # Vitest 설정
+public/                  # 파비콘, 정적 이미지
+```
+
+- 연동 작업(AIS-24~26)에서 추가할 디렉터리: `src/api/`(API 클라이언트·타입·에러), `src/auth/`(토큰 저장·갱신), `src/hooks/`(미디어·STT·SSE·타이머 훅). 화면(UI) / 통신 / 디바이스 훅을 섞지 않는다.
+- v0 데모용 코드(`test-controls`, `sse-test-button`, `lib/mock-data`, 시뮬레이션 타이머)는 해당 연동 이슈에서 실제 구현으로 바꾸고 지운다.
+- `@/` 별칭은 `src/`를 가리킨다. (`vite.config.ts`, `tsconfig.app.json`)
+- 파일 이름은 kebab-case, 컴포넌트는 named export(`export function XxxPage`)로 쓴다.
+
+## 개발 규칙
+
+### API 계약
+- 요청·응답 필드 이름·타입은 contracts.md(3-2 문서) 그대로 쓴다. 타입은 한 곳(API 타입 모듈)에 정의하고 화면에서 재정의하지 않는다.
+- 계약이 맞지 않으면 프론트에서 우회하지 않는다. Confluence 3-2 문서와 backend를 먼저 맞춘다. (이웃 레포는 이 세션에서 고치지 않는다 — `protect-files` 훅)
+- 면접 진행 문항 수는 세션 생성 응답의 `maxQuestions`를 쓴다. 하드코딩하지 않는다.
+- `questionType`이 `FOLLOW_UP`이면 `[꼬리 질문]` 배지로 구분한다.
+- 면접 종료(`finish`)는 마지막 답변 제출이 `202`로 끝난 뒤 호출한다. (먼저 처리되면 그 답변은 `409 INVALID_SESSION_STATUS`, 문항은 `SKIPPED`)
+- `409`(중복 제출·상태 오류), `503`/`504`(AI Worker 장애)는 사용자에게 재시도 안내를 보여준다. 자동 무한 재시도하지 않는다.
+
+### 인증·SSE
+- 토큰 저장·갱신은 API 클라이언트 한 곳(인터셉터)에서만 한다. 화면에서 토큰을 직접 다루지 않는다.
+- SSE `401`은 토큰 갱신 후 재연결하고, 재연결 뒤에는 세션 상태를 다시 조회해 놓친 이벤트를 보완한다.
+- 읽지 않음 배지는 클라이언트 상태로만 관리한다.
+
+### 브라우저 API
+- `getUserMedia`·`SpeechRecognition`은 권한 거부·미지원·장치 없음 상태를 모두 화면에 처리한다. (미지원이면 텍스트 입력 폴백)
+- 화면을 떠날 때 미디어 트랙·음성 인식·타이머·SSE 연결을 정리한다(cleanup). 정리하지 않으면 카메라 표시등이 켜진 채 남는다.
+
+### 화면 상태
+- 모든 데이터 화면은 `Loading`, `Empty`, `Error` 상태를 가진다. (5-1 화면 설계서의 예외 상태)
+- 세션 상태 전이(`IN_PROGRESS` → `ANALYZING` → `COMPLETED` / `FAILED`)는 서버 응답 기준으로만 바꾼다.
+
+### 로그·보안
+- 토큰·답변 원문·개인정보를 `console.*`로 남기지 않는다. 디버그 로그는 커밋 전에 지운다.
+- 요청마다 `X-Trace-Id`를 붙이면 backend 로그와 연결된다. (계약에 정의된 경우)
+
+## 언어
+
+- 응답·질문(AskUserQuestion 포함)·결과 보고는 한국어로 한다. 사용자 메시지가 슬래시 명령뿐이어도 같다.
+- 화면 문구는 한국어로 쓴다. 코드 식별자·명령어·파일 경로·로그 원문은 그대로 둔다.
+
+## 서브에이전트 작업 방식
+
+메인 세션은 **조율자**다. 구현·테스트·리뷰는 서브에이전트(`ui-engineer`, `api-engineer`, `test-engineer`, `contract-reviewer`)에 맡기고 결과를 확인·통합한다. 흐름과 위임 규칙은 `/implement AIS-n` 스킬에 있다.
+
+- 작은 수정(한두 파일, 계약 무관)은 위임하지 않고 메인 세션이 직접 한다.
+- 서브에이전트의 보고를 그대로 믿지 않는다. 통과 주장은 메인 세션이 "검증 명령"으로 다시 확인한다.
+- 서브에이전트는 커밋·푸시·Jira 변경을 하지 않는다.
+
+## Git 워크플로
+
+Git 규칙(브랜치·커밋·PR)은 [CONTRIBUTING.md](CONTRIBUTING.md)에 있다. 브랜치 생성·커밋·PR·병합 작업을 할 때만 읽는다. 규칙 원본은 Confluence다.
+
+- 작업 사이클 스킬: `/start AIS-n` → `/implement AIS-n`(서브에이전트 구현) → `/commit` → `/pr` → `/finish`
+- `main`, `develop`에 직접 커밋하지 않는다. `--no-verify`로 훅을 우회하지 않는다.
+- 프론트엔드 파일을 수정하면 PostToolUse 훅이 해당 파일에 Prettier·`eslint --fix`를 적용한다. 훅이 남은 린트 오류를 보고하면 그 위치를 고친다.
+- 훅이 파일을 다시 쓰므로, 같은 파일을 이어서 수정할 때는 최신 내용을 다시 읽고 수정한다.
+- 잠금 파일은 직접 편집하지 않는다. 의존성은 패키지 매니저 명령으로 바꾼다.
+
+## 이슈 관리
+
+- Jira 프로젝트 / Confluence 스페이스: **AIS (AI 면접 시스템)** 만 참고한다.
+- 이 레포의 에픽은 AIS-12(개인 레이블 `frontend`), 하위 작업 AIS-52(8-1 레포 초기 구성·Vite 전환) → AIS-24(8-2 로그인·대기실) → AIS-25(8-3 실시간 면접 루프) → AIS-26(8-4 SSE·리포트 대시보드). 화면 설계는 AIS-32(완료, v0 프로토타입), 컨테이너 이미지는 AIS-45(9-3).
