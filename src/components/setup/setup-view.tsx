@@ -1,50 +1,94 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { ArrowRight, Check, Loader2, ShieldAlert } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Check, Loader2 } from 'lucide-react'
+import { hasErrorCode, isApiError, errorMessage } from '@/api/errors'
+import { createSession } from '@/api/interviews'
+import { saveSessionHandoff } from '@/api/session-handoff'
+import type { Experience, Occupation } from '@/api/types'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { CameraFeed, MicLevelBars, MicStatus } from '@/components/media-preview'
-import { SegmentedControl, TestControlBar } from '@/components/test-controls'
-import { CAREER_LABEL, JOB_ROLES, type Career } from '@/lib/mock-data'
+import { DeviceCheck } from '@/components/setup/device-check'
+import { useAudioLevel } from '@/hooks/use-audio-level'
+import { useMediaDevices } from '@/hooks/use-media-devices'
+import { EXPERIENCE_LABEL, EXPERIENCE_OPTIONS, OCCUPATION_LABEL, OCCUPATION_OPTIONS } from '@/lib/interview-labels'
 import { cn } from '@/lib/utils'
 
-type DeviceState = 'granted' | 'denied'
+/** 세션 생성 실패 안내 문구 */
+function createErrorMessage(error: unknown): string {
+  if (hasErrorCode(error, 'AI_WORKER_UNAVAILABLE', 'AI_WORKER_TIMEOUT')) {
+    return 'AI 면접관을 준비하지 못했습니다. 잠시 후 다시 시도해 주세요.'
+  }
+  if (hasErrorCode(error, 'INVALID_INPUT')) {
+    return '선택한 직무나 경력 값이 올바르지 않습니다. 선택을 확인한 뒤 다시 시도해 주세요.'
+  }
+  return errorMessage(error)
+}
 
 export function SetupView() {
   const navigate = useNavigate()
-  const [role, setRole] = useState<string>('BACKEND')
-  const [career, setCareer] = useState<Career>('NEW')
-  const [device, setDevice] = useState<DeviceState>('granted')
+  const [occupation, setOccupation] = useState<Occupation | null>(null)
+  const [experience, setExperience] = useState<Experience>('NEW')
   const [starting, setStarting] = useState(false)
+  const [createError, setCreateError] = useState<unknown>(null)
 
-  const ready = device === 'granted'
+  // 카메라·마이크 스트림은 여기서 한 번만 얻는다. 화면을 떠나면(언마운트) 훅이 트랙을 정지한다.
+  const media = useMediaDevices()
+  const audio = useAudioLevel(media.stream)
 
-  function start() {
+  // 중복 클릭 방지 (상태 반영 전에 다시 눌려도 요청은 한 번만)
+  const inFlightRef = useRef(false)
+  // 요청 중에 화면을 떠났으면 성공해도 이동하지 않는다
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  const devicesReady = media.status === 'ready' && media.hasVideo && media.hasAudio
+  const canStart = devicesReady && occupation !== null && !starting
+
+  async function start() {
+    if (!canStart || occupation === null || inFlightRef.current) return
+    inFlightRef.current = true
     setStarting(true)
-    setTimeout(() => navigate('/interview'), 800)
+    setCreateError(null)
+    try {
+      const session = await createSession({ occupation, experience })
+      saveSessionHandoff(session)
+      if (mountedRef.current) navigate(`/interview/${session.sessionId}`)
+    } catch (error) {
+      // 자동 재시도하지 않는다. 사용자가 버튼으로 다시 시도한다.
+      if (mountedRef.current) setCreateError(error)
+    } finally {
+      inFlightRef.current = false
+      if (mountedRef.current) setStarting(false)
+    }
   }
 
+  const traceId = isApiError(createError) ? createError.traceId : null
+
+  function startHint(): string | null {
+    if (occupation === null) return '희망 직무를 선택해 주세요.'
+    if (!devicesReady) return '카메라와 마이크가 연결되어야 면접을 시작할 수 있습니다.'
+    return null
+  }
+  const hint = startHint()
+
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-8 md:py-10">
+    // 자동재생 정책으로 멈춘 오디오 분석은 화면 아무 곳이나 클릭하면 다시 시작한다
+    <div
+      className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-8 md:py-10"
+      onClick={audio.suspended ? audio.resume : undefined}
+    >
       <div className="flex flex-col gap-2">
         <h1 className="text-2xl font-bold tracking-tight md:text-3xl">면접 설정 및 장비 점검</h1>
         <p className="leading-relaxed text-muted-foreground">
           희망 직무와 경력을 선택하고, 카메라와 마이크가 정상적으로 동작하는지 확인해 주세요.
         </p>
       </div>
-
-      <TestControlBar>
-        <SegmentedControl
-          label="장비 권한 상태"
-          value={device}
-          onChange={setDevice}
-          options={[
-            { value: 'granted', label: '정상 연결' },
-            { value: 'denied', label: '권한 거부됨' },
-          ]}
-        />
-      </TestControlBar>
 
       <div className="grid gap-6 lg:grid-cols-5">
         <Card className="lg:col-span-3">
@@ -54,23 +98,24 @@ export function SetupView() {
           </CardHeader>
           <CardContent className="flex flex-col gap-6">
             <div role="radiogroup" aria-label="희망 직무" className="grid gap-2 sm:grid-cols-2">
-              {JOB_ROLES.map((job) => {
-                const active = role === job.value
+              {OCCUPATION_OPTIONS.map((option) => {
+                const active = occupation === option.value
                 return (
                   <button
-                    key={job.value}
+                    key={option.value}
                     type="button"
                     role="radio"
                     aria-checked={active}
-                    onClick={() => setRole(job.value)}
+                    disabled={starting}
+                    onClick={() => setOccupation(option.value)}
                     className={cn(
-                      'flex items-start justify-between gap-3 rounded-xl border p-3.5 text-left transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
+                      'flex items-start justify-between gap-3 rounded-xl border p-3.5 text-left transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-60',
                       active ? 'border-primary bg-secondary' : 'hover:bg-muted',
                     )}
                   >
                     <span className="flex flex-col gap-0.5">
-                      <span className="text-sm font-medium">{job.label}</span>
-                      <span className="text-xs text-muted-foreground">{job.description}</span>
+                      <span className="text-sm font-medium">{option.label}</span>
+                      <span className="text-xs text-muted-foreground">{option.description}</span>
                     </span>
                     <span
                       className={cn(
@@ -87,30 +132,31 @@ export function SetupView() {
             </div>
 
             <div className="flex flex-col gap-2.5">
-              <span id="career-label" className="text-sm font-medium">
+              <span id="experience-label" className="text-sm font-medium">
                 경력 구분
               </span>
               <div
                 role="radiogroup"
-                aria-labelledby="career-label"
+                aria-labelledby="experience-label"
                 className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1"
               >
-                {(['NEW', 'EXPERIENCED'] as Career[]).map((c) => (
+                {EXPERIENCE_OPTIONS.map((value) => (
                   <button
-                    key={c}
+                    key={value}
                     type="button"
                     role="radio"
-                    aria-checked={career === c}
-                    onClick={() => setCareer(c)}
+                    aria-checked={experience === value}
+                    disabled={starting}
+                    onClick={() => setExperience(value)}
                     className={cn(
-                      'flex flex-col items-center rounded-lg py-2.5 text-sm font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
-                      career === c
+                      'flex flex-col items-center rounded-lg py-2.5 text-sm font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-60',
+                      experience === value
                         ? 'bg-card text-foreground shadow-sm'
                         : 'text-muted-foreground hover:text-foreground',
                     )}
                   >
-                    {CAREER_LABEL[c]}
-                    <span className="font-mono text-[10px] tracking-wider text-muted-foreground">{c}</span>
+                    {EXPERIENCE_LABEL[value]}
+                    <span className="font-mono text-[10px] tracking-wider text-muted-foreground">{value}</span>
                   </button>
                 ))}
               </div>
@@ -121,47 +167,57 @@ export function SetupView() {
         <Card className="lg:col-span-2">
           <CardHeader>
             <CardTitle>장비 점검</CardTitle>
-            <CardDescription>getUserMedia로 카메라·마이크 접근 권한을 확인합니다.</CardDescription>
+            <CardDescription>카메라와 마이크가 정상적으로 동작하는지 확인합니다.</CardDescription>
           </CardHeader>
-          <CardContent className="flex flex-col gap-4">
-            <CameraFeed connected={ready} />
-            <div className="flex flex-col gap-2 rounded-xl border p-3">
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-medium">마이크 입력 레벨</span>
-                <MicStatus active={ready} />
-              </div>
-              <MicLevelBars active={ready} />
-              <p className="text-xs text-muted-foreground">
-                {ready ? '말을 해보세요. 막대가 움직이면 정상입니다.' : '입력이 감지되지 않습니다.'}
-              </p>
-            </div>
-
-            {!ready && (
-              <Alert variant="destructive">
-                <ShieldAlert aria-hidden="true" />
-                <AlertTitle>카메라·마이크 권한이 거부되었습니다</AlertTitle>
-                <AlertDescription>
-                  <ol className="mt-1 list-decimal pl-4 leading-relaxed">
-                    <li>주소창 왼쪽의 자물쇠(사이트 정보) 아이콘을 클릭하세요.</li>
-                    <li>카메라와 마이크 권한을 &apos;허용&apos;으로 변경하세요.</li>
-                    <li>페이지를 새로고침한 뒤 다시 점검해 주세요.</li>
-                  </ol>
-                </AlertDescription>
-              </Alert>
-            )}
+          <CardContent>
+            <DeviceCheck
+              status={media.status}
+              stream={media.stream}
+              hasVideo={media.hasVideo}
+              hasAudio={media.hasAudio}
+              missingKinds={media.missingKinds}
+              levels={audio.levels}
+              audioSuspended={audio.suspended}
+              onRetry={media.retry}
+              onResumeAudio={audio.resume}
+            />
           </CardContent>
         </Card>
       </div>
 
+      {createError !== null && (
+        <Alert variant="destructive">
+          <AlertTriangle aria-hidden="true" />
+          <AlertTitle>면접을 시작하지 못했습니다</AlertTitle>
+          <AlertDescription>
+            <p className="leading-relaxed">{createErrorMessage(createError)}</p>
+            {traceId && <p className="font-mono text-xs text-muted-foreground">문의 코드: {traceId}</p>}
+          </AlertDescription>
+        </Alert>
+      )}
+
       <div className="flex flex-col items-stretch justify-between gap-3 rounded-2xl border bg-card p-4 sm:flex-row sm:items-center">
-        <p className="text-sm text-muted-foreground">
-          <span className="font-medium text-foreground">{JOB_ROLES.find((j) => j.value === role)?.label}</span> ·{' '}
-          {CAREER_LABEL[career]} · 총 5문항 (꼬리 질문 포함) · 문항당 90초
-        </p>
-        <Button size="lg" className="h-11 px-5 text-base" disabled={!ready || starting} onClick={start}>
-          {starting ? <Loader2 className="animate-spin" /> : null}
-          모의 면접 시작하기
-          {!starting && <ArrowRight data-icon="inline-end" />}
+        <div className="flex flex-col gap-0.5 text-sm">
+          <p className="text-muted-foreground">
+            <span className="font-medium text-foreground">
+              {occupation === null ? '직무 미선택' : OCCUPATION_LABEL[occupation]}
+            </span>{' '}
+            · {EXPERIENCE_LABEL[experience]} · 문항당 답변 시간 90초 (꼬리 질문 포함)
+          </p>
+          <p id="start-hint" className="text-xs text-muted-foreground" aria-live="polite">
+            {starting ? 'AI 면접관이 첫 질문을 준비하고 있습니다...' : hint}
+          </p>
+        </div>
+        <Button
+          size="lg"
+          className="h-11 px-5 text-base"
+          disabled={!canStart}
+          aria-describedby="start-hint"
+          onClick={() => void start()}
+        >
+          {starting ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
+          {createError !== null && !starting ? '다시 시도' : '모의 면접 시작하기'}
+          {!starting && <ArrowRight data-icon="inline-end" aria-hidden="true" />}
         </Button>
       </div>
     </div>

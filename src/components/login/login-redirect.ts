@@ -1,0 +1,70 @@
+// 로그인 성공 후 이동할 경로와 OAuth 실패 안내 문구를 정한다.
+// (토큰은 다루지 않는다. 경로 문자열만 sessionStorage에 잠시 보관한다)
+
+import { clientErrorMessage } from '@/api/errors'
+
+/** 로그인 후 기본 이동 경로 */
+export const DEFAULT_AFTER_LOGIN = '/setup'
+
+const POST_LOGIN_REDIRECT_KEY = 'ai-interview:post-login-redirect'
+
+type FromLocation = { pathname?: unknown; search?: unknown; hash?: unknown }
+
+/** 로그인·콜백 화면으로 되돌아가지 않도록 막는다 */
+function isAuthPath(pathname: string): boolean {
+  return pathname === '/login' || pathname.startsWith('/oauth2')
+}
+
+/** 같은 앱 안의 경로인지 (외부 주소로 열린 리다이렉트를 막는다) */
+function isSafeInternalPath(path: string): boolean {
+  return path.startsWith('/') && !path.startsWith('//')
+}
+
+/**
+ * RequireAuth가 넘긴 `location.state.from`에서 돌아갈 경로를 만든다.
+ * 없거나 로그인 관련 경로면 기본 경로(/setup).
+ */
+export function redirectTargetFrom(state: unknown): string {
+  const from = (state as { from?: FromLocation } | null | undefined)?.from
+  if (!from || typeof from.pathname !== 'string') return DEFAULT_AFTER_LOGIN
+  if (!isSafeInternalPath(from.pathname) || isAuthPath(from.pathname)) return DEFAULT_AFTER_LOGIN
+  const search = typeof from.search === 'string' ? from.search : ''
+  const hash = typeof from.hash === 'string' ? from.hash : ''
+  return `${from.pathname}${search}${hash}`
+}
+
+/** Google 로그인으로 페이지를 떠나기 전에 돌아올 경로를 저장한다 */
+export function savePostLoginRedirect(target: string): void {
+  try {
+    if (target === DEFAULT_AFTER_LOGIN) sessionStorage.removeItem(POST_LOGIN_REDIRECT_KEY)
+    else sessionStorage.setItem(POST_LOGIN_REDIRECT_KEY, target)
+  } catch {
+    // 저장소를 쓸 수 없으면 기본 경로로 간다
+  }
+}
+
+/** 저장해 둔 경로를 꺼내고 지운다. 없으면 기본 경로 */
+export function consumePostLoginRedirect(): string {
+  try {
+    const target = sessionStorage.getItem(POST_LOGIN_REDIRECT_KEY)
+    sessionStorage.removeItem(POST_LOGIN_REDIRECT_KEY)
+    if (target && isSafeInternalPath(target) && !isAuthPath(target.split(/[?#]/)[0])) return target
+  } catch {
+    // 저장소를 쓸 수 없으면 기본 경로로 간다
+  }
+  return DEFAULT_AFTER_LOGIN
+}
+
+/** 로그인 화면 `?error=` 코드(OAuth 실패)를 안내 문구로 바꾼다 */
+export function oauthErrorMessage(code: string): string {
+  switch (code) {
+    case 'OAUTH2_EMAIL_NOT_VERIFIED':
+      return 'Google 계정 이메일 인증이 필요합니다. 이메일 인증을 마친 뒤 다시 시도해 주세요.'
+    case 'INVALID_AUTHORIZATION_CODE':
+      return '로그인 시간이 지났습니다. 다시 시도해 주세요.'
+    case 'NETWORK_ERROR':
+      return clientErrorMessage('NETWORK_ERROR')
+    default:
+      return 'Google 로그인에 실패했습니다. 잠시 후 다시 시도해 주세요.'
+  }
+}

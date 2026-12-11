@@ -7,13 +7,13 @@ import { ReportFailed } from '@/components/report/report-failed'
 
 type ReportStatus = 'ANALYZING' | 'COMPLETED' | 'FAILED'
 
-export function ReportView({ initialStatus }: { initialStatus: ReportStatus }) {
+export function ReportView({ sessionId, initialStatus }: { sessionId: number; initialStatus: ReportStatus }) {
   const navigate = useNavigate()
   const [status, setStatus] = useState<ReportStatus>(initialStatus)
 
   function changeStatus(next: ReportStatus) {
     setStatus(next)
-    navigate(`/report?status=${next}`, { replace: true })
+    navigate(`/report/${sessionId}?status=${next}`, { replace: true })
   }
 
   return (
