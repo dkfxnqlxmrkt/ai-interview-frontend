@@ -1,0 +1,215 @@
+// Core API HTTP 클라이언트. 토큰 주입·401 갱신·X-Trace-Id·에러 변환을 이 모듈 한 곳에서 한다.
+// 409/503/504는 자동 재시도하지 않고 ApiError로 넘긴다.
+
+import { ApiError, clientErrorMessage, isApiError, isErrorResponse } from '@/api/errors'
+import type { TokenResponse } from '@/api/types'
+import { clearTokens, getAccessToken, getRefreshToken, getTokenGeneration, setTokens } from '@/auth/token-store'
+
+export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080').replace(/\/+$/, '')
+
+export const TRACE_ID_HEADER = 'X-Trace-Id'
+
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+
+export type ApiRequestOptions = {
+  method?: HttpMethod
+  /** JSON으로 직렬화해 보낸다. undefined면 본문 없음 */
+  body?: unknown
+  /** Authorization 헤더를 붙이고 401이면 갱신을 시도한다. 기본 true */
+  auth?: boolean
+  signal?: AbortSignal
+}
+
+/** 경로를 Base URL과 합친다. 이미 절대 URL이면 그대로 쓴다. */
+export function apiUrl(path: string): string {
+  if (/^https?:\/\//.test(path)) return path
+  return `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`
+}
+
+/** 백엔드 검증 형식(^[A-Za-z0-9-]{1,64}$)에 맞는 16자리 hex */
+export function createTraceId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID().replace(/-/g, '').slice(0, 16)
+  }
+  let id = ''
+  for (let i = 0; i < 16; i++) id += Math.floor(Math.random() * 16).toString(16)
+  return id
+}
+
+/**
+ * Core API를 호출한다.
+ * - 성공: 본문을 JSON으로 파싱해 돌려준다. 본문이 비어 있으면(202/204 등) undefined
+ * - 실패: ApiError를 던진다 (서버 공통 에러 → 서버 code, 그 외 → NETWORK_ERROR/UNKNOWN_ERROR/ABORTED)
+ * - auth 요청이 401이면 토큰을 한 번 갱신하고 원 요청을 한 번만 다시 보낸다.
+ */
+export async function apiFetch<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
+  const auth = options.auth ?? true
+
+  // 새로고침 직후처럼 Access Token이 메모리에 없고 Refresh Token만 있으면 먼저 갱신한다.
+  if (auth && getAccessToken() === null && getRefreshToken() !== null) {
+    await refreshSession()
+  }
+
+  const tokenUsed = getAccessToken()
+  try {
+    return await send<T>(path, options, auth)
+  } catch (error) {
+    if (!auth || !isApiError(error) || error.status !== 401) throw error
+  }
+
+  // 401: 갱신 1회 → 원 요청 1회 재시도. 갱신 실패면 refreshSession이 토큰을 지우고 에러를 던진다.
+  // 응답을 기다리는 사이 다른 요청이 이미 갱신했다면 다시 갱신하지 않고 새 토큰으로 재시도한다.
+  const current = getAccessToken()
+  if (current === null || current === tokenUsed) await refreshSession()
+  try {
+    return await send<T>(path, options, auth)
+  } catch (error) {
+    // 방금 받은 토큰으로도 401이면 세션을 끝낸다 (다시 갱신하지 않음 — 무한 루프 방지)
+    if (isApiError(error) && error.status === 401) clearTokens('expired')
+    throw error
+  }
+}
+
+async function send<T>(path: string, options: ApiRequestOptions, auth: boolean): Promise<T> {
+  const traceId = createTraceId()
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    [TRACE_ID_HEADER]: traceId,
+  }
+  if (options.body !== undefined) headers['Content-Type'] = 'application/json'
+  if (auth) {
+    const token = getAccessToken()
+    if (token !== null) headers.Authorization = `Bearer ${token}`
+  }
+
+  let response: Response
+  try {
+    response = await fetch(apiUrl(path), {
+      method: options.method ?? 'GET',
+      headers,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      signal: options.signal,
+    })
+  } catch (error) {
+    const aborted = options.signal?.aborted === true || (error instanceof DOMException && error.name === 'AbortError')
+    const code = aborted ? 'ABORTED' : 'NETWORK_ERROR'
+    throw new ApiError({ status: 0, code, message: clientErrorMessage(code), traceId, cause: error })
+  }
+
+  const responseTraceId = response.headers.get(TRACE_ID_HEADER) ?? traceId
+  let text: string
+  try {
+    text = await response.text()
+  } catch (error) {
+    const aborted = options.signal?.aborted === true
+    const code = aborted ? 'ABORTED' : 'NETWORK_ERROR'
+    throw new ApiError({ status: response.status, code, message: clientErrorMessage(code), traceId, cause: error })
+  }
+
+  const body = parseJson(text)
+
+  if (!response.ok) {
+    if (isErrorResponse(body)) {
+      throw new ApiError({
+        status: body.status,
+        code: body.code,
+        message: body.message,
+        traceId: body.traceId ?? responseTraceId,
+        fieldErrors: body.fieldErrors,
+      })
+    }
+    throw new ApiError({
+      status: response.status,
+      code: 'UNKNOWN_ERROR',
+      message: clientErrorMessage('UNKNOWN_ERROR'),
+      traceId: responseTraceId,
+    })
+  }
+
+  // 202(답변 제출)·204(로그아웃)처럼 본문이 없으면 undefined
+  if (text === '') return undefined as T
+  if (body === INVALID_JSON) {
+    throw new ApiError({
+      status: response.status,
+      code: 'UNKNOWN_ERROR',
+      message: clientErrorMessage('UNKNOWN_ERROR'),
+      traceId: responseTraceId,
+    })
+  }
+  return body as T
+}
+
+const INVALID_JSON = Symbol('invalid-json')
+
+function parseJson(text: string): unknown {
+  if (text === '') return undefined
+  try {
+    return JSON.parse(text) as unknown
+  } catch {
+    return INVALID_JSON
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 토큰 갱신 (단일 비행)
+// ---------------------------------------------------------------------------
+
+const REFRESH_LOCK_NAME = 'ai-interview.token-refresh'
+
+let refreshInFlight: Promise<TokenResponse> | null = null
+
+/**
+ * Refresh Token으로 토큰을 재발급하고 저장한다 (Rotation).
+ * 동시에 여러 곳에서 불러도 실제 요청은 한 번만 보내고 모두 같은 결과를 기다린다.
+ * 같은 Refresh Token을 두 번 쓰면 서버가 탈취로 보고 전부 폐기하므로 반드시 이 함수로만 갱신한다.
+ *
+ * 실패:
+ * - Refresh Token 없음/거부(401·400): 토큰을 지우고(clearTokens('expired')) ApiError를 던진다
+ * - 네트워크·5xx: 토큰을 유지하고 ApiError를 던진다 (일시 장애로 로그아웃시키지 않음)
+ * - 응답을 기다리는 사이 로그아웃(clearTokens)되었으면: 새 토큰을 저장하지 않고 서버에 폐기를 요청한 뒤
+ *   401 UNAUTHORIZED ApiError를 던진다
+ */
+export function refreshSession(): Promise<TokenResponse> {
+  if (refreshInFlight === null) {
+    refreshInFlight = withRefreshLock(doRefresh).finally(() => {
+      refreshInFlight = null
+    })
+  }
+  return refreshInFlight
+}
+
+/** 여러 탭이 같은 Refresh Token으로 동시에 갱신하지 않도록 Web Locks API로 직렬화한다 (미지원이면 그냥 실행). */
+function withRefreshLock<T>(task: () => Promise<T>): Promise<T> {
+  if (typeof navigator !== 'undefined' && 'locks' in navigator && navigator.locks) {
+    return navigator.locks.request(REFRESH_LOCK_NAME, task)
+  }
+  return task()
+}
+
+async function doRefresh(): Promise<TokenResponse> {
+  // 잠금을 얻은 뒤에 읽어야 다른 탭이 방금 교체한 토큰을 쓴다
+  const refreshToken = getRefreshToken()
+  // 요청 전 세대를 기억해 두고, 응답 뒤 바뀌었으면(그 사이 로그아웃) 새 토큰을 버린다
+  const generation = getTokenGeneration()
+  if (refreshToken === null) {
+    clearTokens('expired')
+    throw new ApiError({ status: 401, code: 'UNAUTHORIZED', message: '로그인이 필요합니다.' })
+  }
+
+  let tokens: TokenResponse
+  try {
+    tokens = await send<TokenResponse>('/api/v1/auth/refresh', { method: 'POST', body: { refreshToken } }, false)
+  } catch (error) {
+    if (isApiError(error) && (error.status === 401 || error.status === 400)) clearTokens('expired')
+    throw error
+  }
+  if (getTokenGeneration() !== generation) {
+    // 로그아웃은 옛 Refresh Token만 폐기했으므로, 방금 받은 새 Refresh Token도 서버에서 폐기한다 (실패 무시, 기다리지 않음)
+    send<void>('/api/v1/auth/logout', { method: 'POST', body: { refreshToken: tokens.refreshToken } }, false).catch(
+      () => undefined,
+    )
+    throw new ApiError({ status: 401, code: 'UNAUTHORIZED', message: '로그인이 필요합니다.' })
+  }
+  setTokens(tokens)
+  return tokens
+}

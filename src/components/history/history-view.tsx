@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { ChevronRight, CircleAlert, CircleCheck, Loader2, MicVocal, PlayCircle } from 'lucide-react'
-import { useApp } from '@/components/app-context'
+import { useAuth } from '@/auth/auth-context'
 import { buttonVariants } from '@/components/ui/button'
 import { SegmentedControl, TestControlBar } from '@/components/test-controls'
 import { CAREER_LABEL, HISTORY, type HistoryItem, type InterviewStatus } from '@/lib/mock-data'
@@ -14,12 +14,18 @@ const STATUS_META: Record<InterviewStatus, { label: string; className: string; i
   IN_PROGRESS: { label: '진행 중', className: 'bg-muted text-muted-foreground', icon: PlayCircle },
 }
 
-function hrefFor(item: HistoryItem) {
-  return item.status === 'IN_PROGRESS' ? '/interview' : `/report?status=${item.status}`
+/** mock 항목 id('iv-1042')에서 데모 세션 id를 뽑는다. 이력 API 연동(AIS-26) 때 sessionId로 바꾼다 */
+function demoSessionId(item: HistoryItem, index: number) {
+  return item.id.replace(/\D/g, '') || String(index + 1)
+}
+
+function hrefFor(item: HistoryItem, index: number) {
+  const sessionId = demoSessionId(item, index)
+  return item.status === 'IN_PROGRESS' ? `/interview/${sessionId}` : `/report/${sessionId}?status=${item.status}`
 }
 
 export function HistoryView() {
-  const { user } = useApp()
+  const { user } = useAuth()
   const [dataState, setDataState] = useState<'filled' | 'empty'>('filled')
   const items = dataState === 'filled' ? HISTORY : []
   const completed = items.filter((i) => i.score !== null)
@@ -75,12 +81,12 @@ export function HistoryView() {
         </section>
       ) : (
         <ul className="flex flex-col overflow-hidden rounded-2xl border bg-card">
-          {items.map((item) => {
+          {items.map((item, index) => {
             const meta = STATUS_META[item.status]
             return (
               <li key={item.id} className="not-last:border-b">
                 <Link
-                  to={hrefFor(item)}
+                  to={hrefFor(item, index)}
                   className="flex items-center gap-4 px-4 py-4 transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-none md:px-5"
                 >
                   <div className="flex flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-4">

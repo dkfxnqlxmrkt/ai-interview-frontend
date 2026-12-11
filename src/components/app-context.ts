@@ -1,10 +1,6 @@
 import { createContext, useContext } from 'react'
 
-export type User = {
-  name: string
-  email: string
-  provider: 'GOOGLE' | 'LOCAL'
-}
+// 사용자 정보는 useAuth()(src/auth)에서 가져온다. 여기에는 알림 상태만 둔다. (v0 데모, AIS-26에서 SSE 연동으로 교체)
 
 export type AppNotification = {
   id: string
@@ -16,9 +12,6 @@ export type AppNotification = {
 }
 
 export type AppContextValue = {
-  user: User | null
-  login: (provider: User['provider']) => void
-  logout: () => void
   notifications: AppNotification[]
   unreadCount: number
   pushReportNotification: () => AppNotification

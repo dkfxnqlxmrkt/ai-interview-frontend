@@ -1,0 +1,184 @@
+import { useEffect } from 'react'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it } from 'vitest'
+import { isApiError } from '@/api/errors'
+import type { SignupRequest } from '@/api/types'
+import { AuthProvider } from '@/auth/auth-provider'
+import { useAuth, type AuthContextValue } from '@/auth/auth-context'
+import { isSignupLoginFailedError, SignupLoginFailedError } from '@/auth/signup-error'
+import { getAccessToken, getRefreshToken, REFRESH_TOKEN_KEY } from '@/auth/token-store'
+import { errorResponse, http, HttpResponse, meResponse, server, tokenResponse, url } from '@/test/server'
+
+function Probe() {
+  const { status, user, logout } = useAuth()
+  return (
+    <div>
+      <p>상태: {status}</p>
+      <p>사용자: {user?.name ?? '없음'}</p>
+      <button onClick={() => void logout()}>로그아웃</button>
+    </div>
+  )
+}
+
+function renderProvider() {
+  return render(
+    <AuthProvider>
+      <Probe />
+    </AuthProvider>,
+  )
+}
+
+describe('AuthProvider', () => {
+  it('Refresh Token이 없으면 바로 unauthenticated이고 서버를 호출하지 않는다', () => {
+    renderProvider()
+    expect(screen.getByText('상태: unauthenticated')).toBeInTheDocument()
+    expect(screen.getByText('사용자: 없음')).toBeInTheDocument()
+  })
+
+  it('Refresh Token이 있으면 refresh → me로 복구해 authenticated가 된다', async () => {
+    window.localStorage.setItem(REFRESH_TOKEN_KEY, 'refresh-0')
+    let refreshBody: unknown
+    server.use(
+      http.post(url('/api/v1/auth/refresh'), async ({ request }) => {
+        refreshBody = await request.json()
+        return HttpResponse.json(tokenResponse(1))
+      }),
+      http.get(url('/api/v1/users/me'), ({ request }) =>
+        request.headers.get('Authorization') === 'Bearer access-1'
+          ? HttpResponse.json(meResponse)
+          : errorResponse(401, 'INVALID_TOKEN'),
+      ),
+    )
+    renderProvider()
+    expect(screen.getByText('상태: loading')).toBeInTheDocument()
+    expect(await screen.findByText('상태: authenticated')).toBeInTheDocument()
+    expect(screen.getByText('사용자: 홍길동')).toBeInTheDocument()
+    expect(refreshBody).toEqual({ refreshToken: 'refresh-0' })
+    expect(getRefreshToken()).toBe('refresh-1')
+  })
+
+  it('복구 중 Refresh Token이 거부되면 unauthenticated가 되고 토큰이 지워진다', async () => {
+    window.localStorage.setItem(REFRESH_TOKEN_KEY, 'expired')
+    server.use(http.post(url('/api/v1/auth/refresh'), () => errorResponse(401, 'INVALID_TOKEN')))
+    renderProvider()
+    expect(await screen.findByText('상태: unauthenticated')).toBeInTheDocument()
+    expect(getRefreshToken()).toBeNull()
+  })
+
+  it('복구 중 네트워크 오류면 unauthenticated이지만 Refresh Token은 남긴다', async () => {
+    window.localStorage.setItem(REFRESH_TOKEN_KEY, 'refresh-0')
+    server.use(http.post(url('/api/v1/auth/refresh'), () => HttpResponse.error()))
+    renderProvider()
+    expect(await screen.findByText('상태: unauthenticated')).toBeInTheDocument()
+    expect(getRefreshToken()).toBe('refresh-0')
+  })
+
+  it('로그아웃하면 서버에 폐기를 요청하고 토큰·사용자를 지운다', async () => {
+    window.localStorage.setItem(REFRESH_TOKEN_KEY, 'refresh-0')
+    let logoutBody: unknown
+    server.use(
+      http.post(url('/api/v1/auth/refresh'), () => HttpResponse.json(tokenResponse(1))),
+      http.get(url('/api/v1/users/me'), () => HttpResponse.json(meResponse)),
+      http.post(url('/api/v1/auth/logout'), async ({ request }) => {
+        logoutBody = await request.json()
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    renderProvider()
+    await screen.findByText('상태: authenticated')
+    await userEvent.click(screen.getByRole('button', { name: '로그아웃' }))
+    expect(await screen.findByText('상태: unauthenticated')).toBeInTheDocument()
+    expect(screen.getByText('사용자: 없음')).toBeInTheDocument()
+    expect(logoutBody).toEqual({ refreshToken: 'refresh-1' })
+    expect(getAccessToken()).toBeNull()
+    expect(getRefreshToken()).toBeNull()
+  })
+
+  it('서버 로그아웃이 실패해도 로컬 토큰과 사용자는 지워진다', async () => {
+    window.localStorage.setItem(REFRESH_TOKEN_KEY, 'refresh-0')
+    server.use(
+      http.post(url('/api/v1/auth/refresh'), () => HttpResponse.json(tokenResponse(1))),
+      http.get(url('/api/v1/users/me'), () => HttpResponse.json(meResponse)),
+      http.post(url('/api/v1/auth/logout'), () => HttpResponse.error()),
+    )
+    renderProvider()
+    await screen.findByText('상태: authenticated')
+    await userEvent.click(screen.getByRole('button', { name: '로그아웃' }))
+    await waitFor(() => expect(screen.getByText('상태: unauthenticated')).toBeInTheDocument())
+    expect(getRefreshToken()).toBeNull()
+  })
+
+  describe('signup', () => {
+    const request: SignupRequest = {
+      loginId: 'newuser',
+      password: 'Passw0rd!',
+      name: '김신입',
+      email: 'new@example.com',
+    }
+
+    function renderCapture() {
+      let captured: AuthContextValue | null = null
+      // 렌더 중 외부 변수를 바꾸지 않도록 effect에서 컨텍스트 값을 넘긴다
+      function Capture({ onValue }: { onValue: (value: AuthContextValue) => void }) {
+        const auth = useAuth()
+        useEffect(() => onValue(auth), [auth, onValue])
+        return null
+      }
+      render(
+        <AuthProvider>
+          <Capture
+            onValue={(value) => {
+              captured = value
+            }}
+          />
+        </AuthProvider>,
+      )
+      if (captured === null) throw new Error('AuthContext 없음')
+      return captured as AuthContextValue
+    }
+
+    async function catchAny(promise: Promise<unknown>): Promise<unknown> {
+      try {
+        await promise
+      } catch (e) {
+        return e
+      }
+      throw new Error('에러가 발생해야 한다')
+    }
+
+    it('가입 성공 후 로그인이 실패하면 SignupLoginFailedError를 던진다', async () => {
+      server.use(
+        http.post(url('/api/v1/auth/signup'), () => HttpResponse.json({ userId: 7 }, { status: 201 })),
+        http.post(url('/api/v1/auth/login'), () => errorResponse(500, 'INTERNAL_ERROR')),
+      )
+      const auth = renderCapture()
+      const error = await catchAny(auth.signup(request))
+      expect(error).toBeInstanceOf(SignupLoginFailedError)
+      expect(isSignupLoginFailedError(error)).toBe(true)
+      if (!isSignupLoginFailedError(error)) return
+      expect(error.loginId).toBe('newuser')
+      expect(error.message).toBe('가입은 완료되었습니다. 로그인해 주세요.')
+      expect(isApiError(error.cause)).toBe(true)
+      expect(getRefreshToken()).toBeNull()
+    })
+
+    it('가입 자체가 DUPLICATE_LOGIN_ID면 ApiError를 던진다', async () => {
+      let loginCalls = 0
+      server.use(
+        http.post(url('/api/v1/auth/signup'), () => errorResponse(409, 'DUPLICATE_LOGIN_ID')),
+        http.post(url('/api/v1/auth/login'), () => {
+          loginCalls++
+          return HttpResponse.json(tokenResponse(1))
+        }),
+      )
+      const auth = renderCapture()
+      const error = await catchAny(auth.signup(request))
+      expect(isSignupLoginFailedError(error)).toBe(false)
+      expect(isApiError(error)).toBe(true)
+      if (!isApiError(error)) return
+      expect(error.code).toBe('DUPLICATE_LOGIN_ID')
+      expect(loginCalls).toBe(0)
+    })
+  })
+})

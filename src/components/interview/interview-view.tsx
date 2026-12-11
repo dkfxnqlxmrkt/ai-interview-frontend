@@ -6,7 +6,9 @@ import { CameraFeed, MicLevelBars, MicStatus } from '@/components/media-preview'
 import { SegmentedControl, TestControlBar } from '@/components/test-controls'
 import { AnswerPanel, type InputMode } from '@/components/interview/answer-panel'
 import { QuestionCard } from '@/components/interview/question-card'
-import { INTERVIEW_QUESTIONS } from '@/lib/mock-data'
+import type { CreateSessionResponse } from '@/api/types'
+import { useMockMicLevel } from '@/components/interview/use-mock-mic-level'
+import { INTERVIEW_QUESTIONS, type InterviewQuestion } from '@/lib/mock-data'
 import { cn } from '@/lib/utils'
 
 const TIME_LIMIT = 90
@@ -20,8 +22,34 @@ function formatTime(seconds: number) {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
 }
 
-export function InterviewView() {
+/**
+ * 화면에 보여줄 질문. 첫 질문은 세션 생성 응답(handoff)을 쓰고, 그 뒤는 v0 데모 질문을 쓴다.
+ * 답변 제출·다음 질문 API 연동은 AIS-25에서 한다.
+ */
+function questionAt(index: number, handoff: CreateSessionResponse | null): InterviewQuestion {
+  const demo = INTERVIEW_QUESTIONS[index % INTERVIEW_QUESTIONS.length]
+  if (index === 0 && handoff) {
+    return {
+      id: handoff.question.qaLogId,
+      text: handoff.question.questionText,
+      isFollowUp: handoff.question.questionType === 'FOLLOW_UP',
+      // v0 자막 시뮬레이션용 문장 (AIS-25에서 실제 STT로 교체)
+      sampleAnswer: demo.sampleAnswer,
+    }
+  }
+  return demo
+}
+
+export function InterviewView({
+  sessionId,
+  handoff,
+}: {
+  sessionId: number
+  /** 세션 생성 응답. 없으면(새 탭 등) v0 데모 흐름 */
+  handoff: CreateSessionResponse | null
+}) {
   const navigate = useNavigate()
+  const reportPath = `/report/${sessionId}?status=ANALYZING`
   const [qIndex, setQIndex] = useState(0)
   const [timeLeft, setTimeLeft] = useState(TIME_LIMIT)
   const [stt, setStt] = useState<SttSupport>('supported')
@@ -32,8 +60,9 @@ export function InterviewView() {
   const [loading, setLoading] = useState(false)
   const [ending, setEnding] = useState(false)
 
-  const question = INTERVIEW_QUESTIONS[qIndex]
-  const total = INTERVIEW_QUESTIONS.length
+  const question = questionAt(qIndex, handoff)
+  // 문항 수는 서버 응답(maxQuestions) 기준. handoff가 없을 때만 데모 질문 수를 쓴다.
+  const total = handoff?.maxQuestions ?? INTERVIEW_QUESTIONS.length
   const isLast = qIndex === total - 1
   const listening = mode === 'voice' && stt === 'supported' && !loading
 
@@ -43,7 +72,7 @@ export function InterviewView() {
     setLoading(true)
     setTimeout(() => {
       if (isLast) {
-        navigate('/report?status=ANALYZING')
+        navigate(reportPath)
         return
       }
       setQIndex((i) => i + 1)
@@ -52,7 +81,7 @@ export function InterviewView() {
       setTextAnswer('')
       setLoading(false)
     }, 1500)
-  }, [isLast, loading, navigate])
+  }, [isLast, loading, navigate, reportPath])
 
   useEffect(() => {
     if (loading) return
@@ -98,10 +127,11 @@ export function InterviewView() {
 
   function endInterview() {
     setEnding(true)
-    navigate('/report?status=ANALYZING')
+    navigate(reportPath)
   }
 
   const transcript = question.sampleAnswer.slice(0, revealed)
+  const micLevels = useMockMicLevel(listening && silence === null)
   const lowTime = timeLeft <= 15
 
   return (
@@ -138,9 +168,9 @@ export function InterviewView() {
             <span className="text-muted-foreground"> / {total}</span>
           </span>
           <ol className="hidden items-center gap-1 sm:flex" aria-label="진행 단계">
-            {INTERVIEW_QUESTIONS.map((q, i) => (
+            {Array.from({ length: total }, (_, i) => (
               <li
-                key={q.id}
+                key={i}
                 aria-current={i === qIndex ? 'step' : undefined}
                 className={cn(
                   'h-1.5 w-8 rounded-full',
@@ -179,7 +209,7 @@ export function InterviewView() {
               <span className="text-sm font-medium">마이크</span>
               <MicStatus active />
             </div>
-            <MicLevelBars active={listening && silence === null} className="h-6" />
+            <MicLevelBars levels={micLevels} active={listening && silence === null} className="h-6" />
           </div>
           <p className="rounded-xl bg-muted px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
             실전 모드에서는 면접 중 점수와 피드백이 표시되지 않습니다. 모든 문항이 끝나면 AI가 답변을 분석해 리포트를

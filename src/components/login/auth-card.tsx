@@ -1,32 +1,211 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router'
-import { Loader2 } from 'lucide-react'
-import { useApp } from '@/components/app-context'
+import { useEffect, useRef, useState } from 'react'
+import { useLocation, useNavigate, useSearchParams } from 'react-router'
+import { CircleAlert, CircleCheck, Loader2 } from 'lucide-react'
+import { googleLoginUrl } from '@/api/auth'
+import { errorMessage, hasErrorCode, isApiError } from '@/api/errors'
+import { useAuth } from '@/auth/auth-context'
+import { isSignupLoginFailedError, SIGNUP_LOGIN_FAILED_MESSAGE } from '@/auth/signup-error'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { AuthField } from '@/components/login/auth-field'
 import { GoogleIcon } from '@/components/login/google-icon'
+import { oauthErrorMessage, redirectTargetFrom, savePostLoginRedirect } from '@/components/login/login-redirect'
+
+type AuthTab = 'login' | 'signup'
+
+type FormAlert = {
+  title: string
+  message: string
+  traceId: string | null
+}
+
+type FieldErrors = Partial<Record<string, string>>
+
+const LOGIN_FIELDS = ['loginId', 'password'] as const
+const SIGNUP_FIELDS = ['name', 'loginId', 'email', 'password'] as const
+
+const ACCOUNT_LOCKED_MESSAGE =
+  '로그인에 5회 연속 실패해 계정이 30분 동안 잠겼습니다. 30분 후 다시 시도하거나 Google로 로그인해 주세요.'
+
+/** 서버 에러를 폼 상단 안내와 필드 에러로 나눈다 */
+function toFormErrors(
+  error: unknown,
+  fields: readonly string[],
+): { alert: FormAlert | null; fieldErrors: FieldErrors } {
+  if (hasErrorCode(error, 'INVALID_CREDENTIALS')) {
+    return {
+      alert: { title: '로그인에 실패했습니다', message: '아이디 또는 비밀번호가 올바르지 않습니다.', traceId: null },
+      fieldErrors: {},
+    }
+  }
+  if (hasErrorCode(error, 'ACCOUNT_LOCKED')) {
+    return { alert: { title: '계정이 잠겼습니다', message: ACCOUNT_LOCKED_MESSAGE, traceId: null }, fieldErrors: {} }
+  }
+  if (hasErrorCode(error, 'DUPLICATE_LOGIN_ID')) {
+    return { alert: null, fieldErrors: { loginId: error.message || '이미 사용 중인 아이디입니다.' } }
+  }
+  if (hasErrorCode(error, 'DUPLICATE_EMAIL')) {
+    return { alert: null, fieldErrors: { email: error.message || '이미 사용 중인 이메일입니다.' } }
+  }
+  if (hasErrorCode(error, 'INVALID_INPUT')) {
+    const fieldErrors: FieldErrors = {}
+    const unknown: string[] = []
+    for (const fe of error.fieldErrors) {
+      if (fields.includes(fe.field)) fieldErrors[fe.field] ??= fe.message
+      else unknown.push(fe.message)
+    }
+    // 폼에 없는 필드의 에러나 fieldErrors가 비어 있으면 상단에 보여준다
+    const hasFieldError = Object.keys(fieldErrors).length > 0
+    const alert =
+      unknown.length > 0 || !hasFieldError
+        ? { title: '입력값을 확인해 주세요', message: unknown.join(' ') || error.message, traceId: error.traceId }
+        : null
+    return { alert, fieldErrors }
+  }
+  return {
+    alert: {
+      title: '요청을 처리하지 못했습니다',
+      message: errorMessage(error),
+      traceId: isApiError(error) ? error.traceId : null,
+    },
+    fieldErrors: {},
+  }
+}
+
+function readField(form: FormData, name: string): string {
+  const value = form.get(name)
+  return typeof value === 'string' ? value : ''
+}
 
 export function AuthCard() {
   const navigate = useNavigate()
-  const { login } = useApp()
-  const [tab, setTab] = useState<'login' | 'signup'>('login')
+  const location = useLocation()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const { loginWithPassword, signup } = useAuth()
+
+  const [tab, setTab] = useState<AuthTab>('login')
   const [pending, setPending] = useState<'google' | 'local' | null>(null)
+  const [formAlert, setFormAlert] = useState<FormAlert | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
+  // 가입은 됐지만 자동 로그인만 실패했을 때 로그인 탭에 보여줄 안내와 미리 채울 아이디
+  // (안내는 다음 제출·탭 전환 때 지우고, 미리 채운 아이디는 유지한다. seq가 바뀌면 입력을 다시 마운트해 값을 채운다)
+  const [signupNotice, setSignupNotice] = useState(false)
+  const [loginIdPrefill, setLoginIdPrefill] = useState({ loginId: '', seq: 0 })
+  const [focusLoginPassword, setFocusLoginPassword] = useState(false)
+  const loginPasswordRef = useRef<HTMLInputElement>(null)
 
-  function finish(provider: 'GOOGLE' | 'LOCAL') {
-    setPending(provider === 'GOOGLE' ? 'google' : 'local')
-    setTimeout(() => {
-      login(provider)
-      navigate('/setup')
-    }, 700)
+  const oauthError = searchParams.get('error')
+  const redirectTarget = redirectTargetFrom(location.state)
+
+  // Google 로그인 페이지에서 뒤로 가기로 돌아오면(bfcache) 로딩 표시를 풀어 준다
+  useEffect(() => {
+    function handlePageShow(event: PageTransitionEvent) {
+      if (event.persisted) setPending(null)
+    }
+    window.addEventListener('pageshow', handlePageShow)
+    return () => window.removeEventListener('pageshow', handlePageShow)
+  }, [])
+
+  // 로그인 탭으로 전환된 뒤 비밀번호 입력에 포커스한다
+  useEffect(() => {
+    if (!focusLoginPassword || tab !== 'login') return
+    loginPasswordRef.current?.focus()
+    setFocusLoginPassword(false)
+  }, [focusLoginPassword, tab])
+
+  function clearErrors() {
+    setFormAlert(null)
+    setFieldErrors({})
+    setSignupNotice(false)
+    if (oauthError !== null) {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          next.delete('error')
+          return next
+        },
+        { replace: true, state: location.state },
+      )
+    }
   }
 
-  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+  function clearFieldError(name: string) {
+    if (fieldErrors[name] === undefined) return
+    setFieldErrors((prev) => ({ ...prev, [name]: undefined }))
+  }
+
+  function handleTabChange(next: AuthTab) {
+    setTab(next)
+    setFormAlert(null)
+    setFieldErrors({})
+    setSignupNotice(false)
+  }
+
+  function startGoogleLogin() {
+    clearErrors()
+    setPending('google')
+    savePostLoginRedirect(redirectTarget)
+    window.location.assign(googleLoginUrl())
+  }
+
+  async function runAuth(action: () => Promise<unknown>, fields: readonly string[]) {
+    clearErrors()
+    setPending('local')
+    try {
+      await action()
+      navigate(redirectTarget, { replace: true })
+    } catch (error) {
+      if (isSignupLoginFailedError(error)) {
+        // 가입은 완료됐으므로 가입 폼 에러 대신 로그인 탭으로 안내한다
+        setTab('login')
+        setSignupNotice(true)
+        setLoginIdPrefill((prev) => ({ loginId: error.loginId, seq: prev.seq + 1 }))
+        setFocusLoginPassword(true)
+        setPending(null)
+        return
+      }
+      const { alert, fieldErrors: next } = toFormErrors(error, fields)
+      setFormAlert(alert)
+      setFieldErrors(next)
+      setPending(null)
+    }
+  }
+
+  function handleLogin(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    finish('LOCAL')
+    const form = new FormData(e.currentTarget)
+    void runAuth(() => loginWithPassword(readField(form, 'loginId'), readField(form, 'password')), LOGIN_FIELDS)
   }
+
+  function handleSignup(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const form = new FormData(e.currentTarget)
+    void runAuth(
+      () =>
+        signup({
+          name: readField(form, 'name'),
+          loginId: readField(form, 'loginId'),
+          email: readField(form, 'email'),
+          password: readField(form, 'password'),
+        }),
+      SIGNUP_FIELDS,
+    )
+  }
+
+  /** 필드 공통 속성: 서버 에러 표시 + 입력하면 해당 에러 지우기 */
+  function fieldProps(formKey: AuthTab, name: string) {
+    return {
+      id: `${formKey}-${name}`,
+      name,
+      error: fieldErrors[name],
+      onChange: () => clearFieldError(name),
+      disabled: pending !== null,
+    }
+  }
+
+  const busy = pending !== null
 
   return (
     <Card className="w-full max-w-md justify-self-center shadow-xl shadow-primary/5 lg:justify-self-end">
@@ -37,15 +216,28 @@ export function AuthCard() {
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
+        {oauthError !== null && (
+          <Alert variant="destructive">
+            <CircleAlert aria-hidden="true" />
+            <AlertTitle>Google 로그인 실패</AlertTitle>
+            <AlertDescription>{oauthErrorMessage(oauthError)}</AlertDescription>
+          </Alert>
+        )}
+
         <Button
           size="lg"
           variant="outline"
           className="h-11 w-full gap-2.5 border-primary/30 text-base font-medium shadow-sm"
-          onClick={() => finish('GOOGLE')}
-          disabled={pending !== null}
+          onClick={startGoogleLogin}
+          disabled={busy}
+          aria-busy={pending === 'google' || undefined}
         >
-          {pending === 'google' ? <Loader2 className="size-5 animate-spin" /> : <GoogleIcon className="size-5" />}
-          Google로 계속하기
+          {pending === 'google' ? (
+            <Loader2 className="size-5 animate-spin" aria-hidden="true" />
+          ) : (
+            <GoogleIcon className="size-5" />
+          )}
+          {pending === 'google' ? 'Google로 이동 중...' : 'Google로 계속하기'}
         </Button>
 
         <div className="flex items-center gap-3 text-xs text-muted-foreground">
@@ -54,72 +246,100 @@ export function AuthCard() {
           <span className="h-px flex-1 bg-border" />
         </div>
 
-        <Tabs value={tab} onValueChange={(v) => setTab(v as 'login' | 'signup')}>
+        <Tabs value={tab} onValueChange={(v) => handleTabChange(v as AuthTab)}>
           <TabsList className="w-full">
-            <TabsTrigger value="login">로그인</TabsTrigger>
-            <TabsTrigger value="signup">회원가입</TabsTrigger>
+            <TabsTrigger value="login" disabled={busy}>
+              로그인
+            </TabsTrigger>
+            <TabsTrigger value="signup" disabled={busy}>
+              회원가입
+            </TabsTrigger>
           </TabsList>
 
-          <TabsContent value="login" className="pt-4">
-            <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-              <div className="flex flex-col gap-2">
-                <Label htmlFor="login-id">아이디</Label>
-                <Input id="login-id" name="id" autoComplete="username" placeholder="아이디를 입력하세요" required />
-              </div>
-              <div className="flex flex-col gap-2">
-                <Label htmlFor="login-pw">비밀번호</Label>
-                <Input
-                  id="login-pw"
-                  name="password"
-                  type="password"
-                  autoComplete="current-password"
-                  placeholder="비밀번호를 입력하세요"
-                  required
-                />
-              </div>
-              <Button type="submit" size="lg" className="h-10 w-full" disabled={pending !== null}>
-                {pending === 'local' && <Loader2 className="animate-spin" />}
-                로그인
+          {formAlert && (
+            <Alert variant="destructive" className="mt-4">
+              <CircleAlert aria-hidden="true" />
+              <AlertTitle>{formAlert.title}</AlertTitle>
+              <AlertDescription>
+                <p>{formAlert.message}</p>
+                {formAlert.traceId && (
+                  <p className="font-mono text-xs text-muted-foreground">문의 코드: {formAlert.traceId}</p>
+                )}
+              </AlertDescription>
+            </Alert>
+          )}
+
+          <TabsContent value="login" className="flex flex-col gap-4 pt-4">
+            {signupNotice && (
+              <Alert role="status">
+                <CircleCheck aria-hidden="true" className="text-primary" />
+                <AlertDescription>{SIGNUP_LOGIN_FAILED_MESSAGE}</AlertDescription>
+              </Alert>
+            )}
+            <form onSubmit={handleLogin} className="flex flex-col gap-4" aria-busy={pending === 'local' || undefined}>
+              <AuthField
+                {...fieldProps('login', 'loginId')}
+                label="아이디"
+                key={loginIdPrefill.seq}
+                defaultValue={loginIdPrefill.loginId}
+                autoComplete="username"
+                placeholder="아이디를 입력하세요"
+                required
+              />
+              <AuthField
+                {...fieldProps('login', 'password')}
+                label="비밀번호"
+                ref={loginPasswordRef}
+                type="password"
+                autoComplete="current-password"
+                placeholder="비밀번호를 입력하세요"
+                required
+              />
+              <Button type="submit" size="lg" className="h-10 w-full" disabled={busy}>
+                {pending === 'local' && <Loader2 className="animate-spin" aria-hidden="true" />}
+                {pending === 'local' ? '로그인 중...' : '로그인'}
               </Button>
             </form>
           </TabsContent>
 
           <TabsContent value="signup" className="pt-4">
-            <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-              <div className="flex flex-col gap-2">
-                <Label htmlFor="signup-name">이름</Label>
-                <Input id="signup-name" name="name" autoComplete="name" placeholder="홍길동" required />
-              </div>
-              <div className="flex flex-col gap-2">
-                <Label htmlFor="signup-id">아이디</Label>
-                <Input id="signup-id" name="id" autoComplete="username" placeholder="영문, 숫자 4~20자" required />
-              </div>
-              <div className="flex flex-col gap-2">
-                <Label htmlFor="signup-email">이메일</Label>
-                <Input
-                  id="signup-email"
-                  name="email"
-                  type="email"
-                  autoComplete="email"
-                  placeholder="you@example.com"
-                  required
-                />
-              </div>
-              <div className="flex flex-col gap-2">
-                <Label htmlFor="signup-pw">비밀번호</Label>
-                <Input
-                  id="signup-pw"
-                  name="password"
-                  type="password"
-                  autoComplete="new-password"
-                  placeholder="8자 이상, 영문·숫자·특수문자 조합"
-                  minLength={8}
-                  required
-                />
-              </div>
-              <Button type="submit" size="lg" className="h-10 w-full" disabled={pending !== null}>
-                {pending === 'local' && <Loader2 className="animate-spin" />}
-                회원가입
+            <form onSubmit={handleSignup} className="flex flex-col gap-4" aria-busy={pending === 'local' || undefined}>
+              <AuthField
+                {...fieldProps('signup', 'name')}
+                label="이름"
+                autoComplete="name"
+                placeholder="홍길동"
+                required
+              />
+              <AuthField
+                {...fieldProps('signup', 'loginId')}
+                label="아이디"
+                autoComplete="username"
+                placeholder="영문, 숫자, _ 4~50자"
+                maxLength={50}
+                required
+              />
+              <AuthField
+                {...fieldProps('signup', 'email')}
+                label="이메일"
+                type="email"
+                autoComplete="email"
+                placeholder="you@example.com"
+                required
+              />
+              <AuthField
+                {...fieldProps('signup', 'password')}
+                label="비밀번호"
+                type="password"
+                autoComplete="new-password"
+                placeholder="8~64자"
+                minLength={8}
+                maxLength={64}
+                required
+              />
+              <Button type="submit" size="lg" className="h-10 w-full" disabled={busy}>
+                {pending === 'local' && <Loader2 className="animate-spin" aria-hidden="true" />}
+                {pending === 'local' ? '가입 중...' : '회원가입'}
               </Button>
             </form>
           </TabsContent>

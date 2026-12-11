@@ -1,7 +1,8 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import { routes } from '@/routes'
+import { errorResponse, http, server, signInAsUser, url } from '@/test/server'
 
 function renderAt(path: string) {
   const router = createMemoryRouter(routes, { initialEntries: [path] })
@@ -9,7 +10,7 @@ function renderAt(path: string) {
   return router
 }
 
-describe('라우트', () => {
+describe('라우트 (미인증)', () => {
   it('루트 경로는 로그인 화면으로 이동한다', async () => {
     const router = renderAt('/')
     expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument()
@@ -22,14 +23,63 @@ describe('라우트', () => {
     expect(router.state.location.pathname).toBe('/login')
   })
 
+  it('/login은 공개 라우트로 제목을 설정한다', async () => {
+    renderAt('/login')
+    await screen.findByRole('heading', { level: 1 })
+    expect(document.title).toBe('로그인 | ai-interview')
+  })
+
+  it('/oauth2/callback은 공개 라우트다 (로그인 없이도 코드 없음 처리까지 진행)', async () => {
+    const router = renderAt('/oauth2/callback')
+    await waitFor(() => expect(router.state.location.search).toBe('?error=OAUTH2_LOGIN_FAILED'))
+  })
+
+  it.each(['/setup', '/interview/1', '/report/1?status=FAILED', '/history'])(
+    '보호 라우트 %s는 인증이 없으면 /login으로 보낸다',
+    async (path) => {
+      const router = renderAt(path)
+      await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
+      expect(router.state.location.state).toMatchObject({ from: { pathname: path.split('?')[0] } })
+    },
+  )
+})
+
+describe('라우트 (인증됨)', () => {
   it.each([
     ['/setup', '면접 설정 및 장비 점검 | ai-interview'],
-    ['/interview', '모의 면접 진행 중 | ai-interview'],
+    ['/interview/1', '모의 면접 진행 중 | ai-interview'],
     ['/history', '내 면접 이력 | ai-interview'],
-    ['/report?status=FAILED', '면접 결과 리포트 | ai-interview'],
+    ['/report/1?status=FAILED', '면접 결과 리포트 | ai-interview'],
   ])('%s 화면을 렌더링하고 문서 제목을 설정한다', async (path, title) => {
-    renderAt(path)
-    await screen.findAllByRole('heading')
-    expect(document.title).toBe(title)
+    signInAsUser()
+    const router = renderAt(path)
+    await waitFor(() => expect(document.title).toBe(title))
+    expect(router.state.location.pathname).toBe(path.split('?')[0])
+  })
+
+  it('인증 상태에서 /login에 가면 /setup으로 보낸다', async () => {
+    signInAsUser()
+    const router = renderAt('/login')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/setup'))
+  })
+
+  it('/interview/abc처럼 숫자가 아닌 sessionId는 /setup으로 보낸다', async () => {
+    signInAsUser()
+    const router = renderAt('/interview/abc')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/setup'))
+  })
+
+  it('복구 중에는 로딩 표시를 보여주고 보호 화면을 바로 보여주지 않는다', async () => {
+    signInAsUser()
+    renderAt('/history')
+    expect(screen.getByText('로그인 상태를 확인하는 중...')).toBeInTheDocument()
+    await waitFor(() => expect(document.title).toBe('내 면접 이력 | ai-interview'))
+  })
+
+  it('Refresh Token이 거부되면 로그인 화면으로 보낸다', async () => {
+    window.localStorage.setItem('ai-interview.refreshToken', 'expired')
+    server.use(http.post(url('/api/v1/auth/refresh'), () => errorResponse(401, 'INVALID_TOKEN')))
+    const router = renderAt('/history')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
   })
 })

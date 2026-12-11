@@ -1,19 +1,14 @@
+import type { Experience } from '@/api/types'
+import { EXPERIENCE_LABEL } from '@/lib/interview-labels'
+
+// v0 데모 데이터. 리포트·이력 연동(AIS-26)에서 제거한다.
+// 직군 선택지는 src/lib/interview-labels.ts로 옮겼다 (계약 직군 코드 7개).
+
 export type InterviewStatus = 'IN_PROGRESS' | 'ANALYZING' | 'COMPLETED' | 'FAILED'
-export type Career = 'NEW' | 'EXPERIENCED'
+export type Career = Experience
 
-export const JOB_ROLES = [
-  { value: 'BACKEND', label: '백엔드 개발자', description: 'API 설계, DB, 서버 아키텍처' },
-  { value: 'FRONTEND', label: '프론트엔드 개발자', description: 'React, 웹 성능, 접근성' },
-  { value: 'AI', label: 'AI 엔지니어', description: 'ML 모델링, LLM, MLOps' },
-  { value: 'DATA', label: '데이터 엔지니어', description: '파이프라인, 웨어하우스' },
-  { value: 'DEVOPS', label: 'DevOps 엔지니어', description: 'CI/CD, 클라우드 인프라' },
-  { value: 'PM', label: '프로덕트 매니저', description: '문제 정의, 지표, 협업' },
-] as const
-
-export const CAREER_LABEL: Record<Career, string> = {
-  NEW: '신입',
-  EXPERIENCED: '경력',
-}
+/** v0 리포트·이력 화면 호환용. 새 코드는 EXPERIENCE_LABEL(src/lib/interview-labels.ts)을 쓴다 */
+export const CAREER_LABEL: Record<Career, string> = EXPERIENCE_LABEL
 
 export type InterviewQuestion = {
   id: number

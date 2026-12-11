@@ -1,0 +1,146 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import * as authApi from '@/api/auth'
+import type { SignupRequest, TokenResponse, UserResponse } from '@/api/types'
+import { getMe } from '@/api/users'
+import { AuthContext, type AuthContextValue, type AuthStatus } from '@/auth/auth-context'
+import { SignupLoginFailedError } from '@/auth/signup-error'
+import { hasRefreshToken, subscribeTokens } from '@/auth/token-store'
+
+type AuthState = {
+  status: AuthStatus
+  user: UserResponse | null
+}
+
+const UNAUTHENTICATED: AuthState = { status: 'unauthenticated', user: null }
+
+// 새로고침 복구 요청. StrictMode에서 effect가 두 번 돌아도 같은 Promise를 기다리게 한다.
+// (같은 Refresh Token을 두 번 쓰면 서버가 탈취로 보고 전부 폐기한다)
+let restoreInFlight: Promise<UserResponse | null> | null = null
+
+function restoreSession(): Promise<UserResponse | null> {
+  if (restoreInFlight === null) {
+    restoreInFlight = authApi
+      .refresh()
+      .then(() => getMe())
+      .catch(() => {
+        // 인증 실패면 client가 이미 토큰을 지웠다. 네트워크·5xx면 토큰을 남겨 두어 다음 새로고침에 다시 복구한다.
+        return null
+      })
+      .finally(() => {
+        restoreInFlight = null
+      })
+  }
+  return restoreInFlight
+}
+
+// OAuth 일회용 코드 교환. 같은 코드로 두 번 요청하면 401 INVALID_AUTHORIZATION_CODE이므로 코드별로 한 번만 보낸다.
+const oauthExchanges = new Map<string, Promise<TokenResponse>>()
+
+function exchangeOnce(code: string): Promise<TokenResponse> {
+  let pending = oauthExchanges.get(code)
+  if (pending === undefined) {
+    pending = authApi.exchangeOAuthCode(code)
+    oauthExchanges.set(code, pending)
+  }
+  return pending
+}
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [state, setState] = useState<AuthState>(() =>
+    hasRefreshToken() ? { status: 'loading', user: null } : UNAUTHENTICATED,
+  )
+
+  // 갱신 실패·로그아웃·다른 탭 로그아웃으로 토큰이 지워지면 로그아웃 상태로 바꾼다.
+  useEffect(
+    () =>
+      subscribeTokens((event) => {
+        if (event.type === 'cleared') setState(UNAUTHENTICATED)
+      }),
+    [],
+  )
+
+  // 마운트 시 Refresh Token이 있으면 refresh → getMe로 복구한다.
+  useEffect(() => {
+    if (!hasRefreshToken()) return
+    let cancelled = false
+    void restoreSession().then((user) => {
+      if (cancelled) return
+      // 복구 중에 사용자가 직접 로그인·로그아웃했다면 그 결과를 덮어쓰지 않는다
+      setState((prev) =>
+        prev.status !== 'loading' ? prev : user ? { status: 'authenticated', user } : UNAUTHENTICATED,
+      )
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  /** 토큰을 받은 직후 프로필을 불러온다. 실패하면 받은 토큰을 폐기해 반쯤 로그인된 상태를 남기지 않는다. */
+  const loadUserAfterLogin = useCallback(async (): Promise<UserResponse> => {
+    try {
+      const user = await getMe()
+      setState({ status: 'authenticated', user })
+      return user
+    } catch (error) {
+      await authApi.logout()
+      throw error
+    }
+  }, [])
+
+  const loginWithPassword = useCallback(
+    async (loginId: string, password: string) => {
+      await authApi.login({ loginId, password })
+      return loadUserAfterLogin()
+    },
+    [loadUserAfterLogin],
+  )
+
+  const signup = useCallback(
+    async (request: SignupRequest) => {
+      // 가입 자체 실패는 ApiError 그대로 던진다
+      await authApi.signup(request)
+      // 가입 이후 단계(자동 로그인·프로필 조회) 실패는 가입 실패와 구분한다
+      try {
+        await authApi.login({ loginId: request.loginId, password: request.password })
+        return await loadUserAfterLogin()
+      } catch (error) {
+        throw new SignupLoginFailedError(request.loginId, error)
+      }
+    },
+    [loadUserAfterLogin],
+  )
+
+  const completeOAuthLogin = useCallback(
+    async (code: string) => {
+      await exchangeOnce(code)
+      return loadUserAfterLogin()
+    },
+    [loadUserAfterLogin],
+  )
+
+  const logout = useCallback(async () => {
+    await authApi.logout()
+    setState(UNAUTHENTICATED)
+  }, [])
+
+  const refreshUser = useCallback(async () => {
+    const user = await getMe()
+    setState({ status: 'authenticated', user })
+    return user
+  }, [])
+
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      status: state.status,
+      user: state.user,
+      loginWithPassword,
+      signup,
+      completeOAuthLogin,
+      logout,
+      refreshUser,
+    }),
+    [state, loginWithPassword, signup, completeOAuthLogin, logout, refreshUser],
+  )
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+}

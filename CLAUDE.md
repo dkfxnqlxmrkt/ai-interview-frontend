@@ -61,7 +61,7 @@ npm run build          # 프로덕션 빌드 (tsc -b && vite build → dist/)
 index.html               # SPA 진입 HTML (메타·파비콘)
 src/
   main.tsx               # 라우터 생성, 폰트·전역 CSS 로드
-  routes.tsx             # 라우트 표 (/ → /login, /login, /setup, /interview, /report, /history, * → /login)
+  routes.tsx             # 라우트 표 (/ → /login, /login, /oauth2/callback, /setup, /interview/:sessionId, /report/:sessionId, /history, * → /login)
   root-layout.tsx        # 공통 레이아웃 (AppProvider, 헤더, <Outlet/>, 토스트)
   index.css              # Tailwind·shadcn 테마 변수
   pages/                 # 라우트별 페이지 (<title> + 화면 컴포넌트 조합)
