@@ -1,8 +1,8 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { routes } from '@/routes'
-import { errorResponse, http, server, signInAsUser, url } from '@/test/server'
+import { errorResponse, http, HttpResponse, server, sessionDetail, signInAsUser, url } from '@/test/server'
 
 function renderAt(path: string) {
   const router = createMemoryRouter(routes, { initialEntries: [path] })
@@ -45,6 +45,17 @@ describe('라우트 (미인증)', () => {
 })
 
 describe('라우트 (인증됨)', () => {
+  beforeEach(() => {
+    server.use(
+      http.get(url('/api/v1/interviews/sessions'), () =>
+        HttpResponse.json({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }),
+      ),
+      http.get(url('/api/v1/interviews/sessions/1'), () =>
+        HttpResponse.json(sessionDetail({ sessionId: 1, status: 'FAILED' })),
+      ),
+    )
+  })
+
   it.each([
     ['/setup', '면접 설정 및 장비 점검 | ai-interview'],
     ['/interview/1', '모의 면접 진행 중 | ai-interview'],

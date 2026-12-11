@@ -259,7 +259,7 @@ function PhaseAlert({
           <p className="leading-relaxed">
             이 면접은 더 이상 답변을 받을 수 없습니다. 분석 결과는 리포트에서 확인해 주세요.
           </p>
-          <Button size="sm" className="mt-2" onClick={() => navigate(`/report/${sessionId}?status=${phase.status}`)}>
+          <Button size="sm" className="mt-2" onClick={() => navigate(`/report/${sessionId}`)}>
             리포트 보기
           </Button>
         </AlertDescription>

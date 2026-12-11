@@ -3,11 +3,12 @@
 // - 꼬리 질문 차례(Q2)에 LLM 호출이 즉시 실패해 본질문(MAIN)으로 대체된다. [꼬리 질문] 배지가 나오지 않는다
 // - 문항 채점·리포트 생성이 재시도 뒤 DLQ로 가고, 세션 status가 FAILED가 된다
 //   (ai-interview-worker/docs/e2e-llm-modes.md "outage 모드 예상 시간": 처리 시작부터 약 25~30초, 상한 약 85초)
+// - 화면은 SSE REPORT_FAILED로 실패 안내·재분석 버튼이 뜨고, 재분석을 누르면 finish 202 → 분석 대기 화면(세션 ANALYZING)
 import { expect, test } from './fixtures'
 import { installFakeSpeechRecognition, runningRecognitions } from './support/fake-speech'
 import { answerAllQuestions, startInterview } from './support/interview'
 import { trackSummary } from './support/media-tracker'
-import { expectReportOutcome } from './support/report'
+import { expectReportOutcome, requestReanalysis } from './support/report'
 
 const SESSION_FAILED_TIMEOUT_MS = 120_000
 
@@ -36,15 +37,25 @@ test(
     await expect.poll(async () => (await trackSummary(page)).live, { message: '미디어 트랙 정리' }).toBe(0)
     expect(await runningRecognitions(page)).toBe(0)
 
-    // 리포트 생성 실패: 세션 status FAILED
-    const { detail, waitedMs } = await expectReportOutcome(page, request, tokens.accessToken, sessionId, 'FAILED', {
-      timeoutMs: SESSION_FAILED_TIMEOUT_MS,
-    })
+    // 리포트 생성 실패: 세션 status FAILED, 화면은 실패 안내·재분석 버튼
+    const { detail, waitedMs, screenVisibleAt } = await expectReportOutcome(
+      page,
+      request,
+      tokens.accessToken,
+      sessionId,
+      'FAILED',
+      {
+        timeoutMs: SESSION_FAILED_TIMEOUT_MS,
+      },
+    )
     for (const qa of detail.qaLogs) {
       expect(qa.analysisStatus, `Q${qa.step} 채점 실패`).toBe('FAILED')
     }
 
     const sinceFinishMs = Date.now() - finishedAt
+
+    // 재분석: FAILED → finish 재호출 → ANALYZING (다시 실패할 때까지는 기다리지 않는다)
+    await requestReanalysis(page, request, tokens.accessToken, sessionId)
     test
       .info()
       .annotations.push(
@@ -52,6 +63,7 @@ test(
         { type: 'questions', description: observed.map((o) => `Q${o.step}:${o.type}:${o.answerStatus}`).join(', ') },
         { type: 'analysis', description: detail.qaLogs.map((q) => `Q${q.step}:${q.analysisStatus}`).join(', ') },
         { type: 'failedAfterFinishMs', description: String(sinceFinishMs) },
+        { type: 'failedScreenAfterFinishMs', description: String(screenVisibleAt - finishedAt) },
         { type: 'pollWaitMs', description: String(waitedMs) },
       )
     console.log(

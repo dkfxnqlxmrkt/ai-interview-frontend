@@ -1,7 +1,6 @@
 import { Link, useLocation, useNavigate } from 'react-router'
 import { Bell, History, LogOut, PlayCircle, UserRound } from 'lucide-react'
 import { useAuth } from '@/auth/auth-context'
-import { useApp } from '@/components/app-context'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { buttonVariants } from '@/components/ui/button'
 import {
@@ -14,6 +13,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
+import { useNotifications } from '@/notifications/notification-context'
 
 const NAV_ITEMS = [
   { href: '/setup', label: '새 면접 시작', icon: PlayCircle },
@@ -24,7 +24,7 @@ export function SiteHeader() {
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const { status, user, logout } = useAuth()
-  const { notifications, unreadCount, markAllRead } = useApp()
+  const { notifications, unreadCount, markAllRead } = useNotifications()
   // 로그인 전(로그인·OAuth 콜백 화면, 상태 확인 중)에는 메뉴·알림·프로필을 숨긴다
   const signedInUser = status === 'authenticated' ? user : null
   const onAuthPage = pathname === '/login' || pathname.startsWith('/oauth2')

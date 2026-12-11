@@ -32,8 +32,8 @@ AI Worker의 LLM 설정에 따라 E2E를 나눈다(AIS-59). 로컬 CPU Ollama는
 
 | 모드 | 동작 | 소요 (실측 2026-12-11) |
 | --- | --- | --- |
-| fake | 질문 생성 수백 ms. Q2·Q4는 꼬리 질문(5문항 기준 MAIN·FOLLOW_UP·MAIN·FOLLOW_UP·MAIN), 채점·리포트는 면접 종료 직후 완료 | 전체 약 36초 (시나리오 2 약 30초, 대부분 침묵 자동 제출 대기) |
-| outage | 꼬리 질문 차례에 즉시 MAIN 대체(배지 없음). 문항 채점 `FAILED`, 재시도 뒤 DLQ로 세션 `FAILED` | 전체 약 1.4분. finish → 세션 `FAILED` 약 47초 (worker 예상 25~30초, 상한 약 85초. 한도 120초) |
+| fake | 질문 생성 수백 ms. Q2·Q4는 꼬리 질문(5문항 기준 MAIN·FOLLOW_UP·MAIN·FOLLOW_UP·MAIN), 채점·리포트는 면접 종료 직후 완료 | 전체 약 38초 (시나리오 2 약 31초, 대부분 침묵 자동 제출 대기). finish → 대시보드 약 0.2초 (2026-12-12) |
+| outage | 꼬리 질문 차례에 즉시 MAIN 대체(배지 없음). 문항 채점 `FAILED`, 재시도 뒤 DLQ로 세션 `FAILED` | 전체 약 1.4분. finish → 세션 `FAILED`·실패 화면 약 47초 (worker 예상 25~30초, 상한 약 85초. 한도 120초) |
 | real | 로컬 Ollama. 꼬리 질문 7~13초, 채점 9~22초. 꼬리 질문은 제한 시간을 넘기면 MAIN으로 대체될 수 있다 | 수동 실행용. 완료 기준에 넣지 않는다 |
 
 ## 명령
@@ -58,10 +58,10 @@ fake·outage 모드는 질문이 고정 문장이거나 지식 베이스 본질�
 | `global-setup.ts` | 시작 점검: worker `/health/llm`이 `E2E_LLM_MODE` 기대값과 같은지 |
 | `support/llm-mode.ts` | 모드 정의, `/health/llm` 기대값, worker 기동 명령, 모드별 대기 한도, 제외 태그 |
 | `support/interview.ts` | 대기실 카메라 재생 확인, 세션 생성(`startInterview`), 질문 표시 확인, 가짜 STT로 모든 문항 답변·종료(`answerAllQuestions`) |
-| `support/report.ts` | 면접 종료 뒤 리포트 결과 확인(`expectReportOutcome`, `waitForSessionOutcome`). 지금은 세션 조회 API만 본다 |
+| `support/report.ts` | 면접 종료 뒤 리포트 결과 확인: 세션 조회 API(`waitForSessionOutcome`) + 결과 화면·SSE 알림(`expectReportOutcome`), FAILED 재분석(`requestReanalysis`) |
 | `scenario-1-login-lobby.spec.ts` | (모든 모드) 화면 폼 로그인 → 카메라 재생·마이크 레벨 → 직군·경력 → 세션 생성 → 첫 질문·`Q1 / maxQuestions` |
-| `scenario-2-interview-loop.spec.ts` | (`@fake`) 발화 → 침묵 카운트다운 → 자동 제출 202 → Q2 꼬리 질문 배지(필수) → `maxQuestions` → 마지막 202 뒤 `finish` → `/report/:id` → 트랙·STT 정리 → 문항 `analysisStatus` `COMPLETED`·세션 `COMPLETED` |
-| `scenario-3-llm-outage.spec.ts` | (`@outage`) 같은 면접 루프에서 모든 문항이 MAIN(꼬리 질문 차례에 배지 없음) → 종료 → 세션 `FAILED`(폴링 한도 120초)·문항 `FAILED` |
+| `scenario-2-interview-loop.spec.ts` | (`@fake`) 발화 → 침묵 카운트다운 → 자동 제출 202 → Q2 꼬리 질문 배지(필수) → `maxQuestions` → 마지막 202 뒤 `finish` → `/report/:id` → 트랙·STT 정리 → 문항 `analysisStatus` `COMPLETED`·세션 `COMPLETED` → SSE `REPORT_READY` 알림·리포트 대시보드 |
+| `scenario-3-llm-outage.spec.ts` | (`@outage`) 같은 면접 루프에서 모든 문항이 MAIN(꼬리 질문 차례에 배지 없음) → 종료 → 세션 `FAILED`(폴링 한도 120초)·문항 `FAILED` → SSE `REPORT_FAILED` 알림·실패 안내 → 재분석 → `ANALYZING` |
 | `real-stt/` | 실제 음성 인식 (아래) |
 
 - 가짜 장치: `--use-fake-device-for-media-stream`, `--use-fake-ui-for-media-stream`, 권한 `camera`·`microphone` 허용, `--autoplay-policy=no-user-gesture-required`(마이크 레벨 AudioContext).
@@ -77,16 +77,16 @@ fake·outage 모드는 질문이 고정 문장이거나 지식 베이스 본질�
 
 **주의**: Chrome의 인자 없는 `SpeechRecognition.start()`는 시스템 기본 마이크를 직접 열어 가짜 오디오 파일을 받지 못한다(headless·headed 모두 `no-speech`). 테스트는 `start()`를 감싸 getUserMedia의 가짜 마이크 트랙으로 `start(track)`을 호출한다(앱 코드는 그대로). 인식 자체는 실제 Web Speech API다.
 
-## 이어 붙이기 (AIS-26)
+## 리포트 화면 검사 (AIS-26)
 
-시나리오 2(fake)·3(outage)는 면접을 끝내 `/report/:sessionId?status=ANALYZING`으로 이동한 뒤 `support/report.ts`의 `expectReportOutcome(page, request, accessToken, sessionId, 'COMPLETED' | 'FAILED', { timeoutMs })`로 리포트 결과를 확인한다. 지금은 Core API 세션 `status`만 보고, 화면은 검사하지 않는다(`/report/:id`는 아직 v0 데모 화면).
+시나리오 2(fake)·3(outage)는 면접을 끝내 `/report/:sessionId`로 이동한 뒤 `support/report.ts`의 `expectReportOutcome(page, request, accessToken, sessionId, 'COMPLETED' | 'FAILED', { timeoutMs })`로 결과를 확인한다. 앱은 리포트 화면을 폴링하지 않으므로, 분석 대기 화면이 결과 화면으로 바뀌는 것은 SSE 알림이나 첫 진입 시 세션 조회 결과다.
 
-AIS-26 구현 뒤에는 `expectReportOutcome`의 "화면 검사 자리"에 이어 붙인다. 두 시나리오가 그대로 화면 검사까지 하게 된다.
-
-| 결과 | 시나리오 | 붙일 화면 검사 |
+| 결과 | 시나리오 | 검사 |
 | --- | --- | --- |
-| `COMPLETED` | 2 (fake) | SSE `REPORT_READY` 알림(토스트·읽지 않음 배지) → 리포트 대시보드(종합 점수·문항별 피드백) |
-| `FAILED` | 3 (outage) | SSE `REPORT_FAILED` 알림 → 실패 안내·재분석 버튼 |
+| `COMPLETED` | 2 (fake) | 세션 `COMPLETED`(API) · 새로고침 없이 대시보드(종합 점수, 범주 4개, 문항별 피드백 수 = 출제 문항 수) · 벨 읽지 않음 배지와 알림 메뉴 `면접 리포트가 완성되었습니다`(SSE `REPORT_READY`) |
+| `FAILED` | 3 (outage) | 세션 `FAILED`(API) · 실패 안내와 `다시 분석 요청하기` 버튼 · 벨 배지와 알림 메뉴 `리포트 생성에 실패했습니다`(SSE `REPORT_FAILED`) · `requestReanalysis`: 버튼 → `finish` 202(`ANALYZING`) → 분석 대기 화면, 세션 `ANALYZING` |
 
+- 결과 화면이 처음 보인 시각(`screenVisibleAt`)을 함께 돌려준다. 시나리오가 finish 요청 시각과의 차이를 `dashboardAfterFinishMs`·`failedScreenAfterFinishMs` 주석으로 남긴다.
 - 세션 조회 토큰은 fixture `tokens.accessToken`(API 로그인)을 쓴다. 앱이 쓰는 토큰과 따로다.
-- SSE 재연결·상태 재조회 검사는 `waitForSessionOutcome`으로 서버 상태를 먼저 맞춘 뒤 화면과 비교한다.
+- 재분석 뒤 결과(다시 `FAILED`)는 기다리지 않는다. outage worker가 계속 실패시키므로 같은 계정의 세션이 나중에 다시 `FAILED`가 된다.
+- SSE 401 재연결·재연결 후 상태 재조회는 실제 서버로 재현하기 어려워 단위 테스트(`src/api/notifications.test.ts`, `src/components/report/report-view.test.tsx`)에서 검사한다.

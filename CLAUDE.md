@@ -19,7 +19,7 @@ AI 면접 시스템의 React 프론트엔드 레포지토리. 로그인 → 면�
 - UI: Tailwind CSS v4(`@tailwindcss/vite`), `shadcn/ui`(style `base-nova`, `@base-ui/react` 기반), `lucide-react`, `sonner`(토스트)
 - 폰트: Fontsource(`@fontsource/noto-sans-kr`, `@fontsource/jetbrains-mono`), `src/main.tsx`에서 불러온다
 - 페이지 제목: React 19 `<title>` 요소를 페이지 컴포넌트에서 렌더링한다 (react-helmet 등 쓰지 않음)
-- SSE(예정): `@microsoft/fetch-event-source` (`Authorization` 헤더 필요 — 기본 `EventSource`는 헤더를 못 보냄)
+- SSE: `@microsoft/fetch-event-source` (`Authorization` 헤더 필요 — 기본 `EventSource`는 헤더를 못 보냄). 구독은 `src/api/notifications.ts`, 전역 상태는 `src/notifications/`
 - 테스트: Vitest + Testing Library + jsdom
 - 포맷·린트: Prettier(`prettier-plugin-tailwindcss`로 클래스 정렬), ESLint(flat config, typescript-eslint, react-hooks, react-refresh)
 - 패키지 매니저: **npm** (`package-lock.json`). pnpm·yarn으로 설치하지 않는다
@@ -78,22 +78,24 @@ index.html               # SPA 진입 HTML (메타·파비콘)
 src/
   main.tsx               # 라우터 생성, 폰트·전역 CSS 로드
   routes.tsx             # 라우트 표 (/ → /login, /login, /oauth2/callback, /setup, /interview/:sessionId, /report/:sessionId, /history, * → /login)
-  root-layout.tsx        # 공통 레이아웃 (AppProvider, 헤더, <Outlet/>, 토스트)
+  root-layout.tsx        # 공통 레이아웃 (AuthProvider, NotificationProvider, 헤더, <Outlet/>, 토스트)
   index.css              # Tailwind·shadcn 테마 변수
   pages/                 # 라우트별 페이지 (<title> + 화면 컴포넌트 조합)
   components/
     ui/                  # shadcn/ui 생성 컴포넌트 (꼭 필요할 때만 수정)
     login/ setup/ interview/ report/ history/   # 화면별 컴포넌트
-    app-context.ts  app-provider.tsx            # 사용자·알림 상태 (v0 데모, AIS-24에서 실제 인증으로 교체)
-    site-header.tsx  media-preview.tsx  test-controls.tsx  sse-test-button.tsx
-  lib/                   # utils(cn), mock-data(v0 가짜 데이터, 연동 시 제거)
-  test/setup.ts          # Vitest 설정
+    site-header.tsx  media-preview.tsx  require-auth.tsx
+  api/                   # API 클라이언트(client.ts: 토큰·401 갱신), 타입, 에러, SSE 구독(notifications.ts)
+  auth/                  # 토큰 저장소, AuthProvider
+  notifications/         # 전역 SSE 알림 상태 (로그인 동안 구독, 벨 배지·토스트, 화면 신호)
+  hooks/                 # 미디어·STT·타이머 훅
+  lib/                   # utils(cn), 라벨, 점수·날짜 표시, interview-config
+  test/                  # Vitest 설정(setup.ts), MSW 서버·헬퍼(server.ts, sse.ts), 브라우저 API 가짜 구현
 e2e/                     # Playwright E2E (fixtures, support/, 시나리오, real-stt/) — e2e/README.md
 public/                  # 파비콘, 정적 이미지
 ```
 
-- 연동 작업(AIS-24~26)에서 추가할 디렉터리: `src/api/`(API 클라이언트·타입·에러), `src/auth/`(토큰 저장·갱신), `src/hooks/`(미디어·STT·SSE·타이머 훅). 화면(UI) / 통신 / 디바이스 훅을 섞지 않는다.
-- v0 데모용 코드(`test-controls`, `sse-test-button`, `lib/mock-data`, 시뮬레이션 타이머)는 해당 연동 이슈에서 실제 구현으로 바꾸고 지운다.
+- 화면(UI) / 통신(`src/api/`) / 디바이스 훅(`src/hooks/`)을 섞지 않는다.
 - `@/` 별칭은 `src/`를 가리킨다. (`vite.config.ts`, `tsconfig.app.json`)
 - 파일 이름은 kebab-case, 컴포넌트는 named export(`export function XxxPage`)로 쓴다.
 

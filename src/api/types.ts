@@ -197,3 +197,91 @@ export type SessionDetailResponse = {
   completedAt: string | null
   qaLogs: QaLogDetail[]
 }
+
+// ---------------------------------------------------------------------------
+// 리포트·이력 (3-2 문서 2-2)
+// ---------------------------------------------------------------------------
+
+/** 페이징 응답 공통 형식 (backend PageResponse) */
+export type PageResponse<T> = {
+  content: T[]
+  /** 0부터 */
+  page: number
+  size: number
+  totalElements: number
+  totalPages: number
+}
+
+/** GET /api/v1/interviews/sessions 목록 항목 (생성일 내림차순) */
+export type SessionSummaryResponse = {
+  sessionId: number
+  occupation: Occupation
+  experience: Experience
+  status: SessionStatus
+  /** 리포트가 없으면 null */
+  totalScore: number | null
+  /** 출제 문항 수 (SKIPPED 포함) */
+  questionCount: number
+  /** 오프셋 없는 LocalDateTime 문자열 */
+  createdAt: string
+  completedAt: string | null
+}
+
+/** 범주별 점수 (각 0~100). backend CategoryScores는 Double이라 값이 빠질 수 있다 */
+export type CategoryScores = {
+  /** 직무 전문성 */
+  expertise: number | null
+  /** 논리성 */
+  logic: number | null
+  /** 전달력 */
+  communication: number | null
+  /** 태도·인성 */
+  attitude: number | null
+}
+
+/** 리포트 문항. SKIPPED 문항도 포함되며 score·aiFeedback은 null */
+export type ReportItem = {
+  step: number
+  questionType: QuestionType
+  questionText: string
+  answerText: string | null
+  analysisStatus: AnalysisStatus | null
+  score: number | null
+  aiFeedback: string | null
+  /** 모범 답안 요약. 근거가 없으면 null */
+  idealAnswerSummary: string | null
+}
+
+/** GET /api/v1/interviews/sessions/{sessionId}/report 200 응답. 아직 없으면 409 REPORT_NOT_READY */
+export type ReportResponse = {
+  reportId: number
+  sessionId: number
+  /** 0~100 */
+  totalScore: number
+  categoryScores: CategoryScores
+  overallFeedback: string
+  strengths: string[]
+  weaknesses: string[]
+  /** 오프셋 없는 LocalDateTime 문자열 */
+  createdAt: string
+  items: ReportItem[]
+}
+
+// ---------------------------------------------------------------------------
+// SSE 알림 (3-2 문서 2-3)
+// ---------------------------------------------------------------------------
+
+/** SSE event 이름 */
+export type NotificationEventName = 'CONNECTED' | 'REPORT_READY' | 'REPORT_FAILED'
+
+/** REPORT_READY data */
+export type ReportReadyData = {
+  sessionId: number
+  reportId: number
+  totalScore: number
+}
+
+/** REPORT_FAILED data (DLQ 또는 10분 분석 타임아웃) */
+export type ReportFailedData = {
+  sessionId: number
+}
