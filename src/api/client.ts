@@ -4,8 +4,10 @@
 import { ApiError, clientErrorMessage, isApiError, isErrorResponse } from '@/api/errors'
 import type { TokenResponse } from '@/api/types'
 import { clearTokens, getAccessToken, getRefreshToken, getTokenGeneration, setTokens } from '@/auth/token-store'
+import { readRuntimeConfig, resolveApiBaseUrl } from '@/lib/runtime-config'
 
-export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080').replace(/\/+$/, '')
+/** 런타임 config.js → 빌드 시점 VITE_API_BASE_URL → http://localhost:8080 (src/lib/runtime-config.ts) */
+export const API_BASE_URL = resolveApiBaseUrl(readRuntimeConfig(), import.meta.env.VITE_API_BASE_URL)
 
 export const TRACE_ID_HEADER = 'X-Trace-Id'
 

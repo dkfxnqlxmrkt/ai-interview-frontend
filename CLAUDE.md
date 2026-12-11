@@ -68,6 +68,7 @@ npm run test:e2e:real-stt        # 실제 Web Speech API 인식 (Google Chrome·
 | `VITE_API_BASE_URL` | `http://localhost:8080` | Core API 주소 |
 
 - `VITE_*` 변수는 빌드 시 번들에 들어가는 공개값이다. 비밀값을 넣지 않는다.
+- 컨테이너(nginx, 포트 8080)는 `VITE_API_BASE_URL` 대신 실행 때 `API_BASE_URL`로 `/config.js`(`window.__APP_CONFIG__`)를 만든다. 우선순위는 런타임 `config.js` → `VITE_API_BASE_URL` → `http://localhost:8080`(`src/lib/runtime-config.ts`). 빌드·실행·nginx 설정은 [docs/docker.md](docs/docker.md).
 - Claude는 `.env`를 읽지 않고(권한 규칙으로 차단) 커밋하지 않는다.
 - backend `local` 프로필 기본값과 맞춘다: 프론트 주소 `http://localhost:5173`(CORS 허용 origin), OAuth 로그인 후 리다이렉트 `http://localhost:5173/oauth2/callback`, Core API `http://localhost:8080`. 포트·경로를 바꾸면 backend의 `CORS_ALLOWED_ORIGINS`·`OAUTH2_REDIRECT_URI`도 바꿔야 한다.
 
@@ -92,7 +93,10 @@ src/
   lib/                   # utils(cn), 라벨, 점수·날짜 표시, interview-config
   test/                  # Vitest 설정(setup.ts), MSW 서버·헬퍼(server.ts, sse.ts), 브라우저 API 가짜 구현
 e2e/                     # Playwright E2E (fixtures, support/, 시나리오, real-stt/) — e2e/README.md
-public/                  # 파비콘, 정적 이미지
+public/                  # 파비콘, 정적 이미지, config.js(런타임 설정 자리, dev에서는 빈 값)
+Dockerfile .dockerignore # 컨테이너 이미지 (node 빌드 → nginx-unprivileged) — docs/docker.md
+docker/                  # nginx 설정(nginx/default.conf), 시작 때 config.js를 만드는 스크립트
+docs/                    # docker.md
 ```
 
 - 화면(UI) / 통신(`src/api/`) / 디바이스 훅(`src/hooks/`)을 섞지 않는다.

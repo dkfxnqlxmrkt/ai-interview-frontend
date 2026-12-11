@@ -1,0 +1,21 @@
+# 빌드 컨텍스트 제외 (AIS-45). 비밀값(.env*)은 이미지에 들어가면 안 된다
+.env
+.env.*
+**/.env
+**/.env.*
+.git
+.githooks
+.github
+.idea
+.vscode
+.claude
+node_modules
+dist
+build
+coverage
+playwright-report
+test-results
+e2e/real-stt/fixtures
+*.md
+Dockerfile
+.dockerignore
