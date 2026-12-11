@@ -1,5 +1,5 @@
 // 면접 세션 입력값(직군·경력)의 화면 표시용 라벨. 값 타입은 API 타입 모듈을 따른다.
-import type { Experience, Occupation } from '@/api/types'
+import type { CategoryScores, Experience, Occupation } from '@/api/types'
 
 export type OccupationOption = {
   value: Occupation
@@ -36,3 +36,11 @@ export const EXPERIENCE_LABEL: Record<Experience, string> = {
   NEW: '신입',
   EXPERIENCED: '경력',
 }
+
+/** 리포트 범주 4개 (contracts.md 4장). 화면 표시 순서 */
+export const CATEGORY_OPTIONS: readonly { key: keyof CategoryScores; label: string }[] = [
+  { key: 'expertise', label: '직무 전문성' },
+  { key: 'logic', label: '논리성' },
+  { key: 'communication', label: '전달력' },
+  { key: 'attitude', label: '태도·인성' },
+]

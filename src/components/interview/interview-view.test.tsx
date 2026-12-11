@@ -7,7 +7,16 @@ import type { CreateSessionResponse, Question, SubmitAnswerRequest } from '@/api
 import { routes } from '@/routes'
 import { ANSWER_TIME_LIMIT_SEC, SILENCE_TIMEOUT_SEC } from '@/lib/interview-config'
 import { createFakeStream, deferred, installMediaDevices } from '@/test/media'
-import { errorResponse, http, HttpResponse, server, sessionResponse, signInAsUser, url } from '@/test/server'
+import {
+  errorResponse,
+  http,
+  HttpResponse,
+  server,
+  sessionDetail,
+  sessionResponse,
+  signInAsUser,
+  url,
+} from '@/test/server'
 import { installSpeechRecognition, latestRecognition } from '@/test/speech'
 
 const SESSION_PATH = `/api/v1/interviews/sessions/${sessionResponse.sessionId}`
@@ -44,6 +53,8 @@ function mockLoop(options: { next?: Question } = {}) {
       calls.push('finish')
       return HttpResponse.json({ sessionId: sessionResponse.sessionId, status: 'ANALYZING' }, { status: 202 })
     }),
+    // 종료 뒤 이동한 리포트 화면의 세션 상태 조회
+    http.get(url(SESSION_PATH), () => HttpResponse.json(sessionDetail({ status: 'ANALYZING' }))),
   )
   return { calls, answers }
 }
@@ -148,6 +159,7 @@ describe('실시간 면접 (/interview/:sessionId)', () => {
           calls.push('finish')
           return HttpResponse.json({ sessionId: 42, status: 'ANALYZING' }, { status: 202 })
         }),
+        http.get(url(SESSION_PATH), () => HttpResponse.json(sessionDetail({ status: 'ANALYZING' }))),
       )
       const stream = createFakeStream()
       installMediaDevices(vi.fn().mockResolvedValue(stream))

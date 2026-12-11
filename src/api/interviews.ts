@@ -3,8 +3,11 @@ import type {
   CreateSessionRequest,
   CreateSessionResponse,
   FinishSessionResponse,
+  PageResponse,
   QuestionResponse,
+  ReportResponse,
   SessionDetailResponse,
+  SessionSummaryResponse,
   SubmitAnswerRequest,
 } from '@/api/types'
 
@@ -48,4 +51,18 @@ export function finishSession(sessionId: number, signal?: AbortSignal): Promise<
 /** 세션 상세 (200). 상태 재조회(409 INVALID_SESSION_STATUS 이후 등)에 쓴다. 다른 사용자 세션은 404 SESSION_NOT_FOUND */
 export function getSession(sessionId: number, signal?: AbortSignal): Promise<SessionDetailResponse> {
   return apiFetch<SessionDetailResponse>(`${SESSIONS_PATH}/${sessionId}`, { signal })
+}
+
+/** 내 면접 이력 (200, 생성일 내림차순). page는 0부터, size는 1~100 */
+export function getSessions(
+  params: { page?: number; size?: number } = {},
+  signal?: AbortSignal,
+): Promise<PageResponse<SessionSummaryResponse>> {
+  const query = new URLSearchParams({ page: String(params.page ?? 0), size: String(params.size ?? 20) })
+  return apiFetch<PageResponse<SessionSummaryResponse>>(`${SESSIONS_PATH}?${query}`, { signal })
+}
+
+/** 종합 코칭 리포트 (200). 아직 생성되지 않았으면 409 REPORT_NOT_READY */
+export function getReport(sessionId: number, signal?: AbortSignal): Promise<ReportResponse> {
+  return apiFetch<ReportResponse>(`${SESSIONS_PATH}/${sessionId}/report`, { signal })
 }

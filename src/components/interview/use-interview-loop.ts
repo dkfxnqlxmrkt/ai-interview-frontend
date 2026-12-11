@@ -159,7 +159,7 @@ export function useInterviewLoop(sessionId: number, handoff: CreateSessionRespon
     }
     if (signal.aborted) return
     clearSessionHandoff(sessionId)
-    navigate(`/report/${sessionId}?status=ANALYZING`)
+    navigate(`/report/${sessionId}`)
   }, [fail, navigate, newSignal, sessionId])
 
   const doNext = useCallback(async () => {
