@@ -1,5 +1,14 @@
 import { apiFetch } from '@/api/client'
-import type { CreateSessionRequest, CreateSessionResponse } from '@/api/types'
+import type {
+  CreateSessionRequest,
+  CreateSessionResponse,
+  FinishSessionResponse,
+  QuestionResponse,
+  SessionDetailResponse,
+  SubmitAnswerRequest,
+} from '@/api/types'
+
+const SESSIONS_PATH = '/api/v1/interviews/sessions'
 
 /**
  * 면접 세션 생성 (201). 첫 질문과 maxQuestions가 함께 온다.
@@ -7,5 +16,36 @@ import type { CreateSessionRequest, CreateSessionResponse } from '@/api/types'
  * 사용자가 다시 시도하면 된다 (자동 재시도하지 않음).
  */
 export function createSession(request: CreateSessionRequest): Promise<CreateSessionResponse> {
-  return apiFetch<CreateSessionResponse>('/api/v1/interviews/sessions', { method: 'POST', body: request })
+  return apiFetch<CreateSessionResponse>(SESSIONS_PATH, { method: 'POST', body: request })
+}
+
+/**
+ * 답변 제출 (202, 본문 없음). 채점은 비동기로 진행된다.
+ * 실패: QA_LOG_NOT_FOUND(404), ANSWER_ALREADY_SUBMITTED(409, 이미 저장됨 — 중복 제출로 보고 진행),
+ * INVALID_SESSION_STATUS(409, 진행 중이 아닌 세션)
+ */
+export function submitAnswer(sessionId: number, request: SubmitAnswerRequest, signal?: AbortSignal): Promise<void> {
+  return apiFetch<void>(`${SESSIONS_PATH}/${sessionId}/answers`, { method: 'POST', body: request, signal })
+}
+
+/**
+ * 다음 질문 출제 (200). 직전 답변 202를 받은 뒤에 호출한다.
+ * 실패: INVALID_SESSION_STATUS·QUESTION_LIMIT_REACHED·PREVIOUS_ANSWER_REQUIRED(409),
+ * AI_WORKER_UNAVAILABLE(503)·AI_WORKER_TIMEOUT(504) — 저장되지 않으므로 다시 요청하면 된다.
+ */
+export function requestNextQuestion(sessionId: number, signal?: AbortSignal): Promise<QuestionResponse> {
+  return apiFetch<QuestionResponse>(`${SESSIONS_PATH}/${sessionId}/questions/next`, { method: 'POST', signal })
+}
+
+/**
+ * 면접 종료·리포트 생성 요청 (202). 마지막 답변 202를 받은 뒤에 호출한다.
+ * 실패: NO_ANSWER_SUBMITTED(409, 답변 0개), INVALID_SESSION_STATUS(409, COMPLETED 세션)
+ */
+export function finishSession(sessionId: number, signal?: AbortSignal): Promise<FinishSessionResponse> {
+  return apiFetch<FinishSessionResponse>(`${SESSIONS_PATH}/${sessionId}/finish`, { method: 'POST', signal })
+}
+
+/** 세션 상세 (200). 상태 재조회(409 INVALID_SESSION_STATUS 이후 등)에 쓴다. 다른 사용자 세션은 404 SESSION_NOT_FOUND */
+export function getSession(sessionId: number, signal?: AbortSignal): Promise<SessionDetailResponse> {
+  return apiFetch<SessionDetailResponse>(`${SESSIONS_PATH}/${sessionId}`, { signal })
 }

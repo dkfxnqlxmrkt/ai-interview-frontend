@@ -1,19 +1,19 @@
 import { Bot, CornerDownRight, Loader2 } from 'lucide-react'
+import type { Question } from '@/api/types'
 import { Badge } from '@/components/ui/badge'
-import type { InterviewQuestion } from '@/lib/mock-data'
 import { cn } from '@/lib/utils'
 
 export function QuestionCard({
   question,
-  index,
-  loading,
+  loadingLabel,
   timeRatio,
 }: {
-  question: InterviewQuestion
-  index: number
-  loading: boolean
+  question: Question
+  /** 값이 있으면 질문 대신 로딩 문구를 보여준다 (다음 질문 생성 중 등) */
+  loadingLabel: string | null
   timeRatio: number
 }) {
+  const loading = loadingLabel !== null
   return (
     <div className="relative overflow-hidden rounded-2xl border bg-card">
       <div className="h-1 bg-muted" aria-hidden="true">
@@ -33,23 +33,23 @@ export function QuestionCard({
           </span>
           <span className="text-sm font-medium">AI 면접관</span>
           {!loading &&
-            (question.isFollowUp ? (
+            (question.questionType === 'FOLLOW_UP' ? (
               <Badge className="gap-1">
                 <CornerDownRight aria-hidden="true" />
                 꼬리 질문
               </Badge>
             ) : (
-              <Badge variant="secondary">일반 질문 {index + 1}</Badge>
+              <Badge variant="secondary">질문 {question.step}</Badge>
             ))}
         </div>
 
         {loading ? (
-          <div className="flex min-h-20 items-center gap-2.5 text-muted-foreground">
+          <div role="status" className="flex min-h-20 items-center gap-2.5 text-muted-foreground">
             <Loader2 className="size-5 animate-spin text-primary" aria-hidden="true" />
-            <span>다음 질문 생성 중...</span>
+            <span>{loadingLabel}</span>
           </div>
         ) : (
-          <p className="min-h-20 text-lg leading-relaxed font-medium text-pretty md:text-xl">{question.text}</p>
+          <p className="min-h-20 text-lg leading-relaxed font-medium text-pretty md:text-xl">{question.questionText}</p>
         )}
       </div>
     </div>

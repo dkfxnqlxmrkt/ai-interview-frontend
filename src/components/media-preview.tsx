@@ -37,17 +37,14 @@ export function MicLevelBars({
 /**
  * 웹캠 미리보기.
  * - `stream`이 있으면 실제 영상을 좌우 반전해 보여준다. (소리는 내보내지 않음)
- * - `stream` 없이 `connected`만 true면 v0 데모 이미지를 보여준다. (면접 화면 미디어 연동 AIS-25에서 제거)
- * - 둘 다 없으면 '카메라에 접근할 수 없습니다' 안내.
+ * - 없으면 '카메라에 접근할 수 없습니다' 안내.
  */
 export function CameraFeed({
   stream,
-  connected = false,
   label = '내 카메라',
   className,
 }: {
   stream?: MediaStream | null
-  connected?: boolean
   label?: string
   className?: string
 }) {
@@ -65,8 +62,6 @@ export function CameraFeed({
     }
   }, [stream])
 
-  const live = Boolean(stream) || connected
-
   return (
     <div className={cn('relative aspect-video overflow-hidden rounded-xl bg-foreground', className)}>
       {stream ? (
@@ -78,19 +73,13 @@ export function CameraFeed({
           aria-label={`${label} 미리보기`}
           className="absolute inset-0 size-full -scale-x-100 object-cover"
         />
-      ) : connected ? (
-        <img
-          src="/images/webcam-preview.png"
-          alt="웹캠 미리보기 화면"
-          className="absolute inset-0 size-full -scale-x-100 object-cover"
-        />
       ) : (
         <div className="flex h-full flex-col items-center justify-center gap-2 text-primary-foreground/70">
           <VideoOff className="size-8" aria-hidden="true" />
           <span className="text-sm">카메라에 접근할 수 없습니다</span>
         </div>
       )}
-      {live && (
+      {stream && (
         <span className="absolute top-3 left-3 flex items-center gap-1.5 rounded-full bg-foreground/70 px-2.5 py-1 text-xs font-medium text-primary-foreground backdrop-blur">
           <span className="size-1.5 animate-pulse rounded-full bg-destructive" aria-hidden="true" />
           LIVE · {label}

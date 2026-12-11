@@ -1,0 +1,364 @@
+import { act, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { createMemoryRouter, RouterProvider } from 'react-router'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { loadSessionHandoff, saveSessionHandoff } from '@/api/session-handoff'
+import type { CreateSessionResponse, Question, SubmitAnswerRequest } from '@/api/types'
+import { routes } from '@/routes'
+import { ANSWER_TIME_LIMIT_SEC, SILENCE_TIMEOUT_SEC } from '@/lib/interview-config'
+import { createFakeStream, deferred, installMediaDevices } from '@/test/media'
+import { errorResponse, http, HttpResponse, server, sessionResponse, signInAsUser, url } from '@/test/server'
+import { installSpeechRecognition, latestRecognition } from '@/test/speech'
+
+const SESSION_PATH = `/api/v1/interviews/sessions/${sessionResponse.sessionId}`
+
+const followUp: Question = {
+  qaLogId: 101,
+  step: 2,
+  questionType: 'FOLLOW_UP',
+  questionText: '그때 병목은 무엇이었나요?',
+}
+
+function renderInterview(session: CreateSessionResponse = sessionResponse) {
+  saveSessionHandoff(session)
+  const router = createMemoryRouter(routes, { initialEntries: [`/interview/${session.sessionId}`] })
+  render(<RouterProvider router={router} />)
+  return router
+}
+
+/** 요청 순서와 답변 본문을 기록하는 핸들러 */
+function mockLoop(options: { next?: Question } = {}) {
+  const calls: string[] = []
+  const answers: SubmitAnswerRequest[] = []
+  server.use(
+    http.post(url(`${SESSION_PATH}/answers`), async ({ request }) => {
+      answers.push((await request.json()) as SubmitAnswerRequest)
+      calls.push('answer')
+      return new HttpResponse(null, { status: 202 })
+    }),
+    http.post(url(`${SESSION_PATH}/questions/next`), () => {
+      calls.push('next')
+      return HttpResponse.json(options.next ?? followUp)
+    }),
+    http.post(url(`${SESSION_PATH}/finish`), () => {
+      calls.push('finish')
+      return HttpResponse.json({ sessionId: sessionResponse.sessionId, status: 'ANALYZING' }, { status: 202 })
+    }),
+  )
+  return { calls, answers }
+}
+
+async function advance(ms: number) {
+  await act(() => vi.advanceTimersByTimeAsync(ms))
+}
+
+describe('실시간 면접 (/interview/:sessionId)', () => {
+  beforeEach(() => {
+    signInAsUser()
+    installMediaDevices(vi.fn().mockResolvedValue(createFakeStream()))
+  })
+
+  describe('음성 입력', () => {
+    beforeEach(() => {
+      installSpeechRecognition()
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+    })
+
+    it('첫 질문과 maxQuestions 진행 배지를 보여주고 ko-KR 연속 인식을 시작한다', async () => {
+      renderInterview()
+      expect(await screen.findByText('자기소개를 해주세요.')).toBeInTheDocument()
+      expect(screen.getByLabelText('5문항 중 1번째')).toHaveTextContent('Q1 / 5')
+      const recognition = latestRecognition()
+      expect(recognition.lang).toBe('ko-KR')
+      expect(recognition.continuous).toBe(true)
+      expect(recognition.interimResults).toBe(true)
+      expect(recognition.start).toHaveBeenCalled()
+    })
+
+    it('중간 결과를 자막으로 보여주고, 침묵이 이어지면 한 번만 자동 제출한 뒤 꼬리 질문으로 넘어간다', async () => {
+      const { calls, answers } = mockLoop()
+      renderInterview()
+      await screen.findByText('자기소개를 해주세요.')
+      const recognition = latestRecognition()
+
+      act(() => recognition.emitResult([{ transcript: '저는 백엔드', isFinal: false }]))
+      expect(screen.getByTestId('transcript')).toHaveTextContent('저는 백엔드')
+
+      await advance(2000)
+      act(() => recognition.emitResult([{ transcript: '저는 백엔드 개발자입니다', isFinal: true }]))
+      // 새 결과가 오면 침묵 시간을 다시 센다
+      await advance((SILENCE_TIMEOUT_SEC - 1) * 1000)
+      expect(screen.getByText(/초 후 자동 제출/)).toBeInTheDocument()
+      expect(calls).toEqual([])
+
+      await advance(1000)
+      expect(await screen.findByText('그때 병목은 무엇이었나요?')).toBeInTheDocument()
+      expect(screen.getByText('꼬리 질문')).toBeInTheDocument()
+      expect(screen.getByLabelText('5문항 중 2번째')).toBeInTheDocument()
+      expect(calls).toEqual(['answer', 'next'])
+      expect(answers).toEqual([{ qaLogId: 100, answerText: '저는 백엔드 개발자입니다', answerTimeSec: 6 }])
+      // 새 질문에서는 자막이 비어 있다
+      expect(screen.getByTestId('transcript')).toHaveTextContent('답변을 말씀해 주세요')
+    })
+
+    it('자동 제출 카운트다운을 취소하면 제출하지 않는다', async () => {
+      const { calls } = mockLoop()
+      renderInterview()
+      await screen.findByText('자기소개를 해주세요.')
+      act(() => latestRecognition().emitResult([{ transcript: '음', isFinal: true }]))
+      await advance(2000)
+      await userEvent
+        .setup({ advanceTimers: vi.advanceTimersByTime })
+        .click(screen.getByRole('button', { name: /자동 제출 취소/ }))
+      await advance(SILENCE_TIMEOUT_SEC * 1000)
+      expect(calls).toEqual([])
+    })
+
+    it('말이 없으면 제한 시간 만료 시 빈 문자열을 제출한다', async () => {
+      const { answers } = mockLoop()
+      renderInterview()
+      await screen.findByText('자기소개를 해주세요.')
+      await advance(ANSWER_TIME_LIMIT_SEC * 1000)
+      expect(await screen.findByText('그때 병목은 무엇이었나요?')).toBeInTheDocument()
+      expect(answers).toEqual([{ qaLogId: 100, answerText: '', answerTimeSec: ANSWER_TIME_LIMIT_SEC }])
+    })
+
+    it('브라우저가 인식을 끝내면 답변 중에는 다시 시작한다', async () => {
+      renderInterview()
+      await screen.findByText('자기소개를 해주세요.')
+      const recognition = latestRecognition()
+      expect(recognition.start).toHaveBeenCalledTimes(1)
+      act(() => recognition.emitEnd())
+      await advance(300)
+      expect(recognition.start).toHaveBeenCalledTimes(2)
+    })
+
+    it('마지막 문항은 답변 202를 받은 뒤 finish를 호출하고 리포트로 이동하며 인식·미디어를 정리한다', async () => {
+      const last: CreateSessionResponse = { ...sessionResponse, maxQuestions: 1 }
+      const answerGate = deferred<void>()
+      const calls: string[] = []
+      server.use(
+        http.post(url(`${SESSION_PATH}/answers`), async () => {
+          calls.push('answer:start')
+          await answerGate.promise
+          calls.push('answer:202')
+          return new HttpResponse(null, { status: 202 })
+        }),
+        http.post(url(`${SESSION_PATH}/finish`), () => {
+          calls.push('finish')
+          return HttpResponse.json({ sessionId: 42, status: 'ANALYZING' }, { status: 202 })
+        }),
+      )
+      const stream = createFakeStream()
+      installMediaDevices(vi.fn().mockResolvedValue(stream))
+      const router = renderInterview(last)
+      await screen.findByText('자기소개를 해주세요.')
+      expect(screen.getByLabelText('1문항 중 1번째')).toBeInTheDocument()
+      const recognition = latestRecognition()
+
+      act(() => recognition.emitResult([{ transcript: '마지막 답변', isFinal: true }]))
+      await advance(SILENCE_TIMEOUT_SEC * 1000)
+      await waitFor(() => expect(calls).toEqual(['answer:start']))
+      expect(recognition.abort).toHaveBeenCalled()
+
+      answerGate.resolve()
+      await waitFor(() => expect(router.state.location.pathname).toBe('/report/42'))
+      expect(calls).toEqual(['answer:start', 'answer:202', 'finish'])
+      expect(loadSessionHandoff(42)).toBeNull()
+      await waitFor(() => stream.tracks.forEach((track) => expect(track.stop).toHaveBeenCalled()))
+    })
+
+    it('말이 없어(no-speech) 여러 번 끊겨도 오류로 바꾸지 않고 계속 다시 시작한다', async () => {
+      renderInterview()
+      await screen.findByText('자기소개를 해주세요.')
+      const recognition = latestRecognition()
+      for (let i = 0; i < 8; i++) {
+        act(() => {
+          recognition.emitError('no-speech')
+          recognition.emitEnd()
+        })
+        await advance(300)
+      }
+      expect(recognition.start).toHaveBeenCalledTimes(9)
+      expect(screen.queryByLabelText('답변 직접 입력')).not.toBeInTheDocument()
+    })
+
+    it('권한이 거부되면 텍스트 입력으로 전환하고 이미 인식한 내용을 이어받는다', async () => {
+      const { answers } = mockLoop()
+      renderInterview()
+      await screen.findByText('자기소개를 해주세요.')
+      act(() => latestRecognition().emitResult([{ transcript: '말한 내용', isFinal: true }]))
+      act(() => latestRecognition().emitError('not-allowed'))
+      expect(await screen.findByText(/권한이 차단되어 텍스트 직접 입력 모드로 전환/)).toBeInTheDocument()
+      expect(screen.getByLabelText('답변 직접 입력')).toHaveValue('말한 내용')
+      await userEvent
+        .setup({ advanceTimers: vi.advanceTimersByTime })
+        .click(screen.getByRole('button', { name: /답변 제출 후 다음 질문/ }))
+      await screen.findByText('그때 병목은 무엇이었나요?')
+      expect(answers[0]).toMatchObject({ answerText: '말한 내용' })
+    })
+  })
+
+  describe('텍스트 입력 폴백과 오류', () => {
+    // SpeechRecognition을 설치하지 않는다 (미지원 브라우저)
+
+    it('미지원 브라우저면 안내와 함께 텍스트로 입력해 수동 제출한다', async () => {
+      const { answers } = mockLoop()
+      renderInterview()
+      expect(await screen.findByText(/음성 인식\(Web Speech API\)을 지원하지 않습니다/)).toBeInTheDocument()
+      await userEvent.type(screen.getByLabelText('답변 직접 입력'), '텍스트 답변입니다')
+      await userEvent.click(screen.getByRole('button', { name: /답변 제출 후 다음 질문/ }))
+      expect(await screen.findByText('그때 병목은 무엇이었나요?')).toBeInTheDocument()
+      expect(answers).toHaveLength(1)
+      expect(answers[0]).toMatchObject({ qaLogId: 100, answerText: '텍스트 답변입니다' })
+    })
+
+    it('다음 질문이 503이면 재시도 안내를 보여주고, 다시 시도하면 답변은 다시 보내지 않는다', async () => {
+      const { calls } = mockLoop()
+      let nextCount = 0
+      server.use(
+        http.post(url(`${SESSION_PATH}/questions/next`), () => {
+          calls.push('next')
+          nextCount += 1
+          return nextCount === 1
+            ? errorResponse(503, 'AI_WORKER_UNAVAILABLE', 'AI 면접관에 연결할 수 없습니다.')
+            : HttpResponse.json(followUp)
+        }),
+      )
+      renderInterview()
+      await userEvent.type(await screen.findByLabelText('답변 직접 입력'), '답변')
+      await userEvent.click(screen.getByRole('button', { name: /답변 제출 후 다음 질문/ }))
+
+      expect(await screen.findByText('다음 질문을 불러오지 못했습니다')).toBeInTheDocument()
+      expect(screen.getByText(/AI 면접관에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요./)).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: '다시 시도' }))
+      expect(await screen.findByText('그때 병목은 무엇이었나요?')).toBeInTheDocument()
+      expect(calls).toEqual(['answer', 'next', 'next'])
+    })
+
+    it('제출이 실패하면 같은 답변으로 재시도하고, 이미 저장됐으면(409 ANSWER_ALREADY_SUBMITTED) 다음으로 진행한다', async () => {
+      const answers: SubmitAnswerRequest[] = []
+      mockLoop()
+      server.use(
+        http.post(url(`${SESSION_PATH}/answers`), async ({ request }) => {
+          answers.push((await request.json()) as SubmitAnswerRequest)
+          return answers.length === 1
+            ? HttpResponse.error()
+            : errorResponse(409, 'ANSWER_ALREADY_SUBMITTED', '이미 답변한 문항입니다.')
+        }),
+      )
+      renderInterview()
+      await userEvent.type(await screen.findByLabelText('답변 직접 입력'), '첫 답변')
+      const submit = screen.getByRole('button', { name: /답변 제출 후 다음 질문/ })
+      await userEvent.click(submit)
+      expect(await screen.findByText('답변을 제출하지 못했습니다')).toBeInTheDocument()
+      // 실패 중에는 답변을 다시 입력·제출할 수 없다
+      expect(screen.getByRole('button', { name: /답변 제출 후 다음 질문/ })).toBeDisabled()
+
+      await userEvent.click(screen.getByRole('button', { name: '다시 시도' }))
+      expect(await screen.findByText('그때 병목은 무엇이었나요?')).toBeInTheDocument()
+      expect(answers).toHaveLength(2)
+      expect(answers[1]).toEqual(answers[0])
+    })
+
+    it('409 INVALID_SESSION_STATUS면 세션을 다시 조회해 종료된 면접이면 리포트로 안내한다', async () => {
+      server.use(
+        http.post(url(`${SESSION_PATH}/answers`), () =>
+          errorResponse(409, 'INVALID_SESSION_STATUS', '현재 세션 상태에서 처리할 수 없는 요청입니다.'),
+        ),
+        http.get(url(SESSION_PATH), () =>
+          HttpResponse.json({
+            sessionId: 42,
+            occupation: 'ICT',
+            experience: 'NEW',
+            status: 'ANALYZING',
+            createdAt: '2026-12-11T10:00:00',
+            finishedAt: '2026-12-11T10:10:00',
+            completedAt: null,
+            qaLogs: [],
+          }),
+        ),
+      )
+      const router = renderInterview()
+      await userEvent.type(await screen.findByLabelText('답변 직접 입력'), '답변')
+      await userEvent.click(screen.getByRole('button', { name: /답변 제출 후 다음 질문/ }))
+      expect(await screen.findByText('이미 종료된 면접입니다')).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: '리포트 보기' }))
+      await waitFor(() => expect(router.state.location.pathname).toBe('/report/42'))
+    })
+
+    it('입력한 답변이 있을 때 면접 종료를 누르면 답변 202 후 finish한다', async () => {
+      const { calls, answers } = mockLoop()
+      const router = renderInterview()
+      await userEvent.type(await screen.findByLabelText('답변 직접 입력'), '종료 전 답변')
+      await userEvent.click(screen.getByRole('button', { name: '면접 종료' }))
+      await waitFor(() => expect(router.state.location.pathname).toBe('/report/42'))
+      expect(calls).toEqual(['answer', 'finish'])
+      expect(answers[0]).toMatchObject({ answerText: '종료 전 답변' })
+    })
+
+    it('답변 없이 종료하면(409 NO_ANSWER_SUBMITTED) 안내 후 답변으로 돌아갈 수 있다', async () => {
+      server.use(
+        http.post(url(`${SESSION_PATH}/finish`), () =>
+          errorResponse(409, 'NO_ANSWER_SUBMITTED', '답변한 문항이 없어 면접을 종료할 수 없습니다.'),
+        ),
+      )
+      renderInterview()
+      await screen.findByLabelText('답변 직접 입력')
+      await userEvent.click(screen.getByRole('button', { name: '면접 종료' }))
+      expect(await screen.findByText('최소 1개 문항에 답변한 뒤 면접을 종료할 수 있습니다.')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '다시 시도' })).not.toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: '답변 계속하기' }))
+      expect(screen.getByLabelText('답변 직접 입력')).toBeEnabled()
+    })
+
+    it('다음 질문이 409 PREVIOUS_ANSWER_REQUIRED면 세션 상세의 미답변 문항으로 이어간다', async () => {
+      mockLoop()
+      server.use(
+        http.post(url(`${SESSION_PATH}/questions/next`), () =>
+          errorResponse(409, 'PREVIOUS_ANSWER_REQUIRED', '이전 질문에 답변한 뒤 다음 질문을 요청할 수 있습니다.'),
+        ),
+        http.get(url(SESSION_PATH), () =>
+          HttpResponse.json({
+            sessionId: 42,
+            occupation: 'ICT',
+            experience: 'NEW',
+            status: 'IN_PROGRESS',
+            createdAt: '2026-12-11T10:00:00',
+            finishedAt: null,
+            completedAt: null,
+            qaLogs: [
+              {
+                ...sessionResponse.question,
+                answerText: '답변',
+                answerTimeSec: 10,
+                analysisStatus: 'ANALYZING',
+                score: null,
+                aiFeedback: null,
+              },
+              {
+                ...followUp,
+                answerText: null,
+                answerTimeSec: null,
+                analysisStatus: null,
+                score: null,
+                aiFeedback: null,
+              },
+            ],
+          }),
+        ),
+      )
+      renderInterview()
+      await userEvent.type(await screen.findByLabelText('답변 직접 입력'), '답변')
+      await userEvent.click(screen.getByRole('button', { name: /답변 제출 후 다음 질문/ }))
+      expect(await screen.findByText('그때 병목은 무엇이었나요?')).toBeInTheDocument()
+      expect(loadSessionHandoff(42)?.question.qaLogId).toBe(101)
+    })
+
+    it('세션 생성 정보가 없으면 진행할 수 없다고 안내한다', async () => {
+      const router = createMemoryRouter(routes, { initialEntries: ['/interview/7'] })
+      render(<RouterProvider router={router} />)
+      expect(await screen.findByText('면접 진행 정보를 찾을 수 없습니다')).toBeInTheDocument()
+    })
+  })
+})
