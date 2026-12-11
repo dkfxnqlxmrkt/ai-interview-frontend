@@ -21,9 +21,9 @@ AI Worker의 LLM 설정에 따라 E2E를 나눈다(AIS-59). 로컬 CPU Ollama는
 
 | 모드 (`E2E_LLM_MODE`) | worker 환경변수 | `/health/llm` 기대값 | 명령 | 시나리오 |
 | --- | --- | --- | --- | --- |
-| `fake` (기본) | `LLM_PROVIDER=fake` | `{"llmProvider":"fake","reachable":true}` | `npm run test:e2e` | 1, 2(`@fake`) |
-| `outage` | `LLM_PROVIDER=ollama OLLAMA_BASE_URL=http://127.0.0.1:1` | `{"llmProvider":"ollama","reachable":false}` | `npm run test:e2e:outage` | 1, 3(`@outage`) |
-| `real` (수동) | `LLM_PROVIDER=ollama` + `ollama serve` | `{"llmProvider":"ollama","reachable":true}` | `npm run test:e2e:real` | 1 |
+| `fake` (기본) | `LLM_PROVIDER=fake` | `{"llmProvider":"fake","reachable":true}` | `npm run test:e2e` | 1, 2(`@fake`), 4(전체) |
+| `outage` | `LLM_PROVIDER=ollama OLLAMA_BASE_URL=http://127.0.0.1:1` | `{"llmProvider":"ollama","reachable":false}` | `npm run test:e2e:outage` | 1, 3(`@outage`), 4(태그 없는 4개) |
+| `real` (수동) | `LLM_PROVIDER=ollama` + `ollama serve` | `{"llmProvider":"ollama","reachable":true}` | `npm run test:e2e:real` | 1, 4(태그 없는 4개) |
 
 - worker 기동: `ai-interview-worker` 레포 루트에서 venv를 활성화하고 `<환경변수> uvicorn app.main:app --port 8000`. Kafka Consumer를 켠 worker는 하나만 띄운다(채점·리포트용).
 - 시작 점검: `e2e/global-setup.ts`가 테스트 전에 worker `GET /health/llm`을 호출해 기대값과 다르거나 응답이 없으면 바로 실패한다. 메시지에 기대 모드·실제 응답·worker 기동 명령이 나온다.
@@ -39,8 +39,8 @@ AI Worker의 LLM 설정에 따라 E2E를 나눈다(AIS-59). 로컬 CPU Ollama는
 ## 명령
 
 ```bash
-npm run test:e2e           # 기본 fake 모드: 시나리오 1·2 (가짜 카메라·마이크·STT). 실제 STT 제외
-npm run test:e2e:outage    # outage 모드: 시나리오 1·3
+npm run test:e2e           # 기본 fake 모드: 시나리오 1·2·4 (가짜 카메라·마이크·STT). 실제 STT 제외
+npm run test:e2e:outage    # outage 모드: 시나리오 1·3과 시나리오 4의 태그 없는 테스트
 npm run test:e2e:real      # real 모드(로컬 Ollama, 수동): 시나리오 1
 npm run test:e2e:real-stt  # 실제 Web Speech API 인식 (네트워크·Google 음성 서비스 필요). E2E_LLM_MODE 기본 fake
 npx playwright show-report # 마지막 실행 HTML 리포트 (playwright-report/)
@@ -58,10 +58,12 @@ fake·outage 모드는 질문이 고정 문장이거나 지식 베이스 본질�
 | `global-setup.ts` | 시작 점검: worker `/health/llm`이 `E2E_LLM_MODE` 기대값과 같은지 |
 | `support/llm-mode.ts` | 모드 정의, `/health/llm` 기대값, worker 기동 명령, 모드별 대기 한도, 제외 태그 |
 | `support/interview.ts` | 대기실 카메라 재생 확인, 세션 생성(`startInterview`), 질문 표시 확인, 가짜 STT로 모든 문항 답변·종료(`answerAllQuestions`) |
+| `support/sessions.ts` | 데이터 준비용 Core API 호출: 세션 생성(`createSessionApi`), 모든 문항 답변(`answerAllApi`), `finishApi`, 면접 한 번 끝까지(`runInterviewApi`), 이력 조회(`listSessionsApi`) |
 | `support/report.ts` | 면접 종료 뒤 리포트 결과 확인: 세션 조회 API(`waitForSessionOutcome`) + 결과 화면·SSE 알림(`expectReportOutcome`), FAILED 재분석(`requestReanalysis`) |
 | `scenario-1-login-lobby.spec.ts` | (모든 모드) 화면 폼 로그인 → 카메라 재생·마이크 레벨 → 직군·경력 → 세션 생성 → 첫 질문·`Q1 / maxQuestions` |
 | `scenario-2-interview-loop.spec.ts` | (`@fake`) 발화 → 침묵 카운트다운 → 자동 제출 202 → Q2 꼬리 질문 배지(필수) → `maxQuestions` → 마지막 202 뒤 `finish` → `/report/:id` → 트랙·STT 정리 → 문항 `analysisStatus` `COMPLETED`·세션 `COMPLETED` → SSE `REPORT_READY` 알림·리포트 대시보드 |
 | `scenario-3-llm-outage.spec.ts` | (`@outage`) 같은 면접 루프에서 모든 문항이 MAIN(꼬리 질문 차례에 배지 없음) → 종료 → 세션 `FAILED`(폴링 한도 120초)·문항 `FAILED` → SSE `REPORT_FAILED` 알림·실패 안내 → 재분석 → `ANALYZING` |
+| `scenario-4-history-notifications.spec.ts` | 이력·리포트 접근·알림 (아래 "이력·알림 검사") |
 | `real-stt/` | 실제 음성 인식 (아래) |
 
 - 가짜 장치: `--use-fake-device-for-media-stream`, `--use-fake-ui-for-media-stream`, 권한 `camera`·`microphone` 허용, `--autoplay-policy=no-user-gesture-required`(마이크 레벨 AudioContext).
@@ -90,3 +92,20 @@ fake·outage 모드는 질문이 고정 문장이거나 지식 베이스 본질�
 - 세션 조회 토큰은 fixture `tokens.accessToken`(API 로그인)을 쓴다. 앱이 쓰는 토큰과 따로다.
 - 재분석 뒤 결과(다시 `FAILED`)는 기다리지 않는다. outage worker가 계속 실패시키므로 같은 계정의 세션이 나중에 다시 `FAILED`가 된다.
 - SSE 401 재연결·재연결 후 상태 재조회는 실제 서버로 재현하기 어려워 단위 테스트(`src/api/notifications.test.ts`, `src/components/report/report-view.test.tsx`)에서 검사한다.
+
+## 이력·알림 검사 (AIS-26, 시나리오 4)
+
+사람이 브라우저로 확인하던 이력·리포트·알림 항목을 옮겼다. 세션 준비는 `support/sessions.ts`(Core API)로 하고, 화면은 page로 검사한다. 네트워크 가로채기(`page.route`)는 테스트 코드에서만 쓴다.
+
+| 테스트 | 모드 | 준비 | 검사 |
+| --- | --- | --- | --- |
+| 이력 목록·점수·평균·더 보기 | `@fake` | 빈 계정으로 `/history`를 열어 앱이 보내는 이력 요청의 `size`(페이지 크기)를 읽고, 진행 중 세션 `size - 1`개 + 완료 면접 2회(API로 답변·종료, `COMPLETED` 대기)를 만든다 | 첫 페이지 `size`행 · 맨 위 2행 `분석 완료`·직무·점수·`/report/:id` 링크 · `총 면접 n회` · 평균 점수(API 점수 평균)와 `(최근 size회)` · `더 보기` → 전체 행, 버튼·"최근" 문구 사라짐 · 행 클릭 → 대시보드 |
+| 빈 이력 | 모든 모드 | 새 계정 | `아직 진행한 면접이 없어요` · `첫 모의 면접 시작하기` → `/setup` |
+| 이력 오류·재시도 | 모든 모드 | `page.route`로 이력 GET을 500(공통 에러 형식)으로 바꾼다. `다시 시도` 전까지만 | 오류 안내(`role=alert`, 서버 메시지) → `다시 시도` → 실제 API 200 → 빈 상태 |
+| 다른 계정 리포트 | 모든 모드 | 다른 계정으로 세션 생성(API) | 세션 조회 404 · `면접 기록을 찾을 수 없습니다`, 재시도 버튼 없음 · `면접 이력 보기` → `/history` |
+| 토스트 보러가기 | `@fake` | API로 모든 문항 답변 → `/history`에서 SSE 연결(subscribe 200)을 기다린 뒤 API로 `finish` | 이력 화면에서 `REPORT_READY` 토스트(종합 점수) · 같은 알림으로 이력 행이 `분석 완료`로 바뀜 · `보러가기` → `/report/:id` 대시보드 |
+| 로그아웃 SSE 종료 | 모든 모드 | `/history`에서 subscribe 200 | 사용자 메뉴 → 로그아웃 → `/login` · 모든 subscribe 요청이 끝남(`requestfinished`·`requestfailed`) · 3초 동안 새 subscribe 요청 없음(재시도 간격 1초) |
+
+- 이력 페이지 크기는 앱 코드(`HISTORY_PAGE_SIZE`)를 바꾸지 않고 요청에서 읽는다. 크기가 바뀌어도 테스트가 따라간다.
+- dev 서버는 React StrictMode라 첫 이력 조회가 한 번 취소되고 다시 나간다. 오류 테스트는 그래서 횟수가 아니라 `다시 시도` 전/후로 가로챈다.
+- 토스트 테스트는 `toastAfterFinishMs` 주석(finish → 토스트 표시 시간)을 남긴다.
