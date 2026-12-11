@@ -48,3 +48,25 @@ export async function login(request: APIRequestContext, account: TestAccount): P
   const body = (await response.json()) as Tokens
   return { accessToken: body.accessToken, refreshToken: body.refreshToken }
 }
+
+export type SessionStatus = 'IN_PROGRESS' | 'ANALYZING' | 'COMPLETED' | 'FAILED'
+export type AnalysisStatus = 'PENDING' | 'ANALYZING' | 'COMPLETED' | 'FAILED' | 'SKIPPED'
+
+/** GET /api/v1/interviews/sessions/{sessionId} (backend SessionDetailResponse). 검사에 쓰는 필드만 둔다 */
+export type SessionDetail = {
+  sessionId: number
+  status: SessionStatus
+  qaLogs: { qaLogId: number; step: number; questionType: 'MAIN' | 'FOLLOW_UP'; analysisStatus: AnalysisStatus }[]
+}
+
+export async function getSessionDetail(
+  request: APIRequestContext,
+  accessToken: string,
+  sessionId: number,
+): Promise<SessionDetail> {
+  const response = await request.get(`${API_BASE_URL}/api/v1/interviews/sessions/${sessionId}`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+  if (!response.ok()) throw new Error(`세션 조회 실패: ${response.status()}`)
+  return (await response.json()) as SessionDetail
+}

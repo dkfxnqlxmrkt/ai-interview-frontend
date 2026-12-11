@@ -17,6 +17,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test --project=chromium",
+    "test:e2e:outage": "E2E_LLM_MODE=outage playwright test --project=chromium",
+    "test:e2e:real": "E2E_LLM_MODE=real playwright test --project=chromium",
     "test:e2e:real-stt": "playwright test --project=real-stt"
   },
   "dependencies": {

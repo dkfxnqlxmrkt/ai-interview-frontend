@@ -1,8 +1,11 @@
 // 대기실·면접 화면 공용 동작. AIS-26(SSE·리포트) 시나리오도 이 함수로 면접을 끝낸 뒤 이어 붙인다.
 import { expect, type Page } from '@playwright/test'
+import { SILENCE_TIMEOUT_SEC } from '../../src/lib/interview-config'
+import { speak } from './fake-speech'
+import { currentLlmMode, MODE_LIMITS } from './llm-mode'
 
-/** AI Worker(로컬 Ollama LLM) 질문 생성 대기 한도 */
-export const QUESTION_TIMEOUT_MS = 180_000
+/** AI Worker 질문 생성 대기 한도 (E2E_LLM_MODE별, support/llm-mode.ts) */
+export const QUESTION_TIMEOUT_MS = MODE_LIMITS[currentLlmMode()].questionTimeoutMs
 
 export type QuestionType = 'MAIN' | 'FOLLOW_UP'
 
@@ -95,7 +98,7 @@ export function questionArea(page: Page) {
 export async function expectQuestionShown(page: Page, question: Question, maxQuestions: number) {
   await expect(progressLabel(page, question.step, maxQuestions)).toHaveText(`Q${question.step} / ${maxQuestions}`)
   const area = questionArea(page)
-  // LLM이 만든 질문이라 공백·줄바꿈이 섞일 수 있다. 앞부분으로 찾는다
+  // 질문 텍스트에 공백·줄바꿈이 섞일 수 있다(real 모드는 LLM 생성). 앞부분으로 찾는다
   const head = question.questionText.replace(/\s+/g, ' ').trim().slice(0, 20)
   await expect(area.getByText(head, { exact: false })).toBeVisible({
     timeout: QUESTION_TIMEOUT_MS,
@@ -106,4 +109,97 @@ export async function expectQuestionShown(page: Page, question: Question, maxQue
     await expect(area.getByText(`질문 ${question.step}`, { exact: true })).toBeVisible()
     await expect(area.getByText('꼬리 질문', { exact: true })).toHaveCount(0)
   }
+}
+
+const ANSWERS = [
+  '저는 사용자 경험을 개선하기 위해 로그 데이터를 분석하고 팀원들과 협업해 문제를 해결했습니다',
+  '장애가 발생했을 때 원인을 빠르게 찾기 위해 모니터링 지표와 로그를 함께 확인했습니다',
+  '코드 리뷰에서 받은 의견을 정리해 팀 규칙으로 만들고 테스트를 추가했습니다',
+  '일정이 촉박할 때는 우선순위를 다시 정하고 이해관계자와 범위를 조정했습니다',
+  '새로운 기술을 배울 때는 작은 예제를 만들어 보고 문서로 정리해 공유했습니다',
+]
+
+export type ObservedQuestion = { step: number; qaLogId: number; type: QuestionType; answerStatus: number }
+
+type FinishEvent = { seq: number; kind: 'finish-request'; at: number }
+
+export type NetworkEvent = { seq: number; kind: 'answer-202'; status: number; qaLogId: number } | FinishEvent
+
+export type InterviewRun = {
+  observed: ObservedQuestion[]
+  /** 답변 응답과 finish 요청의 순서 */
+  events: NetworkEvent[]
+  /** finish 요청 시각 (Date.now). 리포트 상태 대기 시간 측정 기준 */
+  finishedAt: number
+}
+
+/**
+ * 가짜 STT(installFakeSpeechRecognition)로 모든 문항에 답해 면접을 끝낸다.
+ * 문항마다: 질문 표시(유형 배지) → 발화 → 침묵 카운트다운 → 자동 제출 202 → 다음 질문 200.
+ * 마지막 답변 202 뒤 finish가 자동 호출되어 /report/:sessionId로 이동할 때까지 기다린다.
+ */
+export async function answerAllQuestions(page: Page, session: CreatedSession): Promise<InterviewRun> {
+  const { sessionId, maxQuestions } = session
+  const events: NetworkEvent[] = []
+  let seq = 0
+  page.on('response', (response) => {
+    const request = response.request()
+    if (!isSubmitAnswer(response.url(), request.method())) return
+    const { qaLogId } = request.postDataJSON() as { qaLogId: number }
+    events.push({ seq: ++seq, kind: 'answer-202', status: response.status(), qaLogId })
+  })
+  page.on('request', (request) => {
+    if (isFinish(request.url(), request.method())) events.push({ seq: ++seq, kind: 'finish-request', at: Date.now() })
+  })
+
+  let question: Question = session.question
+  const observed: ObservedQuestion[] = []
+
+  for (let step = 1; step <= maxQuestions; step++) {
+    expect(question.step).toBe(step)
+    await expectQuestionShown(page, question, maxQuestions)
+
+    const answerText = ANSWERS[(step - 1) % ANSWERS.length]
+    const answered = page.waitForResponse((r) => isSubmitAnswer(r.url(), r.request().method()))
+    const next =
+      step < maxQuestions
+        ? page.waitForResponse((r) => isNextQuestion(r.url(), r.request().method()), { timeout: QUESTION_TIMEOUT_MS })
+        : null
+
+    // 발화: 중간 결과는 자막에 회색으로, 최종 결과는 확정 텍스트로 표시된다
+    const lang = await speak(page, answerText)
+    expect(lang).toBe('ko-KR')
+    await expect(page.getByTestId('transcript')).toHaveText(answerText)
+
+    // 침묵 → 카운트다운 표시 → 자동 제출 (SILENCE_TIMEOUT_SEC 뒤)
+    await expect(page.getByText(/침묵 감지 · \d초 후 자동 제출/)).toBeVisible({ timeout: SILENCE_TIMEOUT_SEC * 1000 })
+    const answerResponse = await answered
+    expect(answerResponse.status(), `Q${step} 답변 제출은 202`).toBe(202)
+    const submitted = answerResponse.request().postDataJSON() as {
+      qaLogId: number
+      answerText: string
+      answerTimeSec: number
+    }
+    expect(submitted.qaLogId).toBe(question.qaLogId)
+    expect(submitted.answerText).toBe(answerText)
+    expect(submitted.answerTimeSec).toBeGreaterThanOrEqual(SILENCE_TIMEOUT_SEC)
+    observed.push({
+      step,
+      qaLogId: question.qaLogId,
+      type: question.questionType,
+      answerStatus: answerResponse.status(),
+    })
+
+    if (next) {
+      const nextResponse = await next
+      expect(nextResponse.status(), `Q${step + 1} 출제는 200`).toBe(200)
+      question = (await nextResponse.json()) as Question
+    }
+  }
+
+  // 마지막 답변 202 뒤에 finish가 자동 호출되고 리포트로 이동한다
+  await page.waitForURL(`**/report/${sessionId}**`, { timeout: 60_000 })
+  const finish = events.find((e): e is FinishEvent => e.kind === 'finish-request')
+  if (!finish) throw new Error('finish 요청이 없다')
+  return { observed, events, finishedAt: finish.at }
 }

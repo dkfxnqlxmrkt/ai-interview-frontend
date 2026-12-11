@@ -1,9 +1,12 @@
 import { defineConfig, devices } from '@playwright/test'
+import { currentLlmMode, excludedModeTags, MODE_LIMITS } from './e2e/support/llm-mode'
 import { REAL_STT_WAV } from './e2e/support/paths'
 
 // E2E 테스트 설정. 실제 Core API(backend)·AI Worker가 떠 있어야 한다 (e2e/README.md).
 // - chromium: 기본 시나리오 (npm run test:e2e). 가짜 SpeechRecognition을 주입한다.
 // - real-stt: Google Chrome의 실제 Web Speech API 인식 (npm run test:e2e:real-stt). 기본 실행에서 제외한다.
+// - LLM 모드(E2E_LLM_MODE=fake|outage|real, 기본 fake): 시작 전에 worker 모드를 확인하고(globalSetup),
+//   다른 모드 전용 시나리오(@fake·@outage·@real 태그)를 제외한다. 태그 없는 시나리오는 모든 모드에서 돈다.
 
 const BASE_URL = process.env.E2E_BASE_URL ?? 'http://localhost:5173'
 
@@ -14,10 +17,14 @@ const FAKE_MEDIA_ARGS = [
   '--autoplay-policy=no-user-gesture-required',
 ]
 
+const LLM_MODE = currentLlmMode()
+
 export default defineConfig({
   testDir: './e2e',
-  // AI Worker(Ollama LLM) 질문 생성이 문항마다 수 초~수십 초 걸린다
-  timeout: 10 * 60 * 1000,
+  globalSetup: './e2e/global-setup.ts',
+  grepInvert: excludedModeTags(LLM_MODE),
+  // fake·outage는 LLM 호출이 바로 끝나거나 바로 실패한다. real(로컬 Ollama)만 길게 잡는다
+  timeout: MODE_LIMITS[LLM_MODE].testTimeoutMs,
   expect: { timeout: 15_000 },
   // 같은 backend·Worker를 쓰므로 순서대로 실행한다
   fullyParallel: false,
