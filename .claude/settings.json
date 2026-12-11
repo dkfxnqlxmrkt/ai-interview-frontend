@@ -50,36 +50,22 @@
       "Read(../ai-interview-*/node_modules/**)",
       "Read(../ai-interview-*/.venv/**)",
       "Read(../ai-interview-*/build/**)",
-      "Read(../ai-interview-*/.gradle/**)"
+      "Read(../ai-interview-*/.gradle/**)",
+      "Read(../ai-interview-*/dist/**)",
+      "Read(../ai-interview-*/.next/**)",
+      "Read(../ai-interview-*/coverage/**)",
+      "Read(../ai-interview-*/__pycache__/**)",
+      "Read(../ai-interview-*/.pytest_cache/**)"
     ]
   },
   "hooks": {
-    "SessionStart": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/session-start.sh"
-          }
-        ]
-      }
-    ],
     "PreToolUse": [
       {
         "matcher": "Edit|Write|MultiEdit",
         "hooks": [
           {
             "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/protect-files.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/block-no-verify.sh"
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/protect-lockfiles.sh"
           }
         ]
       }
@@ -96,5 +82,16 @@
         ]
       }
     ]
+  },
+  "extraKnownMarketplaces": {
+    "ai-interview": {
+      "source": {
+        "source": "directory",
+        "path": "/home/ljw/workspace/ai-interview"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "aic@ai-interview": true
   }
 }

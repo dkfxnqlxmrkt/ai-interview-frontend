@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-AI 면접 시스템의 React 프론트엔드 레포지토리. 로그인 → 면접 대기실 → 실시간 STT 면접 → SSE 리포트 알림 → 코칭 리포트 대시보드까지 사용자 화면을 담당한다. (멀티레포 구성: `ai-interview-backend`(Core API), `ai-interview-worker`, `ai-interview-data-pipeline`, `ai-interview-infra`는 같은 상위 디렉터리에 있다)
+AI 면접 시스템의 React 프론트엔드 레포지토리. 로그인 → 면접 대기실 → 실시간 STT 면접 → SSE 리포트 알림 → 코칭 리포트 대시보드까지 사용자 화면을 담당한다. 멀티레포 구성·의존 관계·작업 흐름은 워크스페이스 `CLAUDE.md`(`../CLAUDE.md`)를 참고한다.
 
 ## 역할
 
@@ -26,7 +26,7 @@ AI 면접 시스템의 React 프론트엔드 레포지토리. 로그인 → 면�
 
 ## 검증 명령
 
-스킬(`/commit`, `/pr`, `/implement`)과 에이전트는 이 절의 명령을 쓴다. 명령이 바뀌면 이 절만 고친다.
+공통 플러그인 스킬(`/aic:commit`, `/aic:pr`)과 `contract-reviewer` 서브에이전트는 이 절의 명령을 쓴다. 커밋·PR 전에 lint·포맷 검사·타입 검사·테스트·빌드를 돌린다. 명령이 바뀌면 이 절만 고친다.
 
 ```bash
 npm install            # 의존성 (lockfile 기준 재현은 npm ci)
@@ -84,7 +84,7 @@ public/                  # 파비콘, 정적 이미지
 
 ### API 계약
 - 요청·응답 필드 이름·타입은 contracts.md(3-2 문서) 그대로 쓴다. 타입은 한 곳(API 타입 모듈)에 정의하고 화면에서 재정의하지 않는다.
-- 계약이 맞지 않으면 프론트에서 우회하지 않는다. Confluence 3-2 문서와 backend를 먼저 맞춘다. (이웃 레포는 이 세션에서 고치지 않는다 — `protect-files` 훅)
+- 계약이 맞지 않으면 프론트에서 우회하지 않는다. Confluence 3-2 문서와 backend를 먼저 맞춘다. (이웃 레포는 이 세션에서 고치지 않는다 — 공통 플러그인 `aic`의 이웃 레포 수정 차단 훅. 필요한 변경은 결과 보고에 적는다)
 - 면접 진행 문항 수는 세션 생성 응답의 `maxQuestions`를 쓴다. 하드코딩하지 않는다.
 - `questionType`이 `FOLLOW_UP`이면 `[꼬리 질문]` 배지로 구분한다.
 - 면접 종료(`finish`)는 마지막 답변 제출이 `202`로 끝난 뒤 호출한다. (먼저 처리되면 그 답변은 `409 INVALID_SESSION_STATUS`, 문항은 `SKIPPED`)
@@ -103,34 +103,48 @@ public/                  # 파비콘, 정적 이미지
 - 모든 데이터 화면은 `Loading`, `Empty`, `Error` 상태를 가진다. (5-1 화면 설계서의 예외 상태)
 - 세션 상태 전이(`IN_PROGRESS` → `ANALYZING` → `COMPLETED` / `FAILED`)는 서버 응답 기준으로만 바꾼다.
 
+### 화면 문구
+- 화면 문구는 한국어로 쓴다. 코드 식별자·명령어·파일 경로·로그 원문은 그대로 둔다.
+
 ### 로그·보안
 - 토큰·답변 원문·개인정보를 `console.*`로 남기지 않는다. 디버그 로그는 커밋 전에 지운다.
 - 요청마다 `X-Trace-Id`를 붙이면 backend 로그와 연결된다. (계약에 정의된 경우)
 
-## 언어
+## 커밋 규칙
 
-- 응답·질문(AskUserQuestion 포함)·결과 보고는 한국어로 한다. 사용자 메시지가 슬래시 명령뿐이어도 같다.
-- 화면 문구는 한국어로 쓴다. 코드 식별자·명령어·파일 경로·로그 원문은 그대로 둔다.
+`/aic:commit`이 읽는다. 공통 규칙(Conventional Commits, 한국어 subject, `Refs: AIS-n`)은 [CONTRIBUTING.md](CONTRIBUTING.md)와 워크스페이스 `CLAUDE.md`를 따른다.
 
-## 서브에이전트 작업 방식
+- 스테이징 제외: `.env*`(`.env.example` 제외), `node_modules/`, 빌드 산출물(`dist/`, `build/`, `coverage/`, `.next/`)
+- 같은 커밋에 둘 것 (따로 두면 중간 커밋이 깨진다)
+  - `package.json`과 `package-lock.json`은 항상 같은 커밋
+  - 새 의존성은 그것을 처음 쓰는 코드와 같은 커밋
+  - API 타입과 그 타입을 쓰는 화면
+  - `shadcn/ui` 컴포넌트 추가(`src/components/ui/`)는 그것을 처음 쓰는 화면과 같은 커밋
+- scope: 화면·기능 `auth`, `lobby`, `interview`, `report`, `history` / 영역 `api`, `sse`, `stt`, `ui`, `config`, `deps`, `claude`
 
-메인 세션은 **조율자**다. 구현·테스트·리뷰는 서브에이전트(`ui-engineer`, `api-engineer`, `test-engineer`, `contract-reviewer`)에 맡기고 결과를 확인·통합한다. 흐름과 위임 규칙은 `/implement AIS-n` 스킬에 있다.
+## PR 확인 사항
 
-- 작은 수정(한두 파일, 계약 무관)은 위임하지 않고 메인 세션이 직접 한다.
-- 서브에이전트의 보고를 그대로 믿지 않는다. 통과 주장은 메인 세션이 "검증 명령"으로 다시 확인한다.
-- 서브에이전트는 커밋·푸시·Jira 변경을 하지 않는다.
+`/aic:pr`이 읽는다. 리뷰어 주의 항목은 `.claude/aic.json`의 `reviewFlags`가 변경 파일 경로로 찾는다. 해당 항목은 PR 본문 "주요 변경 사항"에 적는다.
+
+- 리뷰어 주의 항목
+  - API 계약: `src/api/` 요청·응답 타입·에러 처리가 contracts.md(3-2 문서)와 일치하는가
+  - 인증·SSE: 토큰 저장·갱신, OAuth 리다이렉트, SSE 재연결·상태 재조회
+  - 브라우저 API: 카메라·마이크·STT 권한 거부·미지원 처리와 cleanup
+  - 라우트: 경로 추가·변경, OAuth 리다이렉트 경로(backend `OAUTH2_REDIRECT_URI`와 일치)
+  - 설정·의존성: 새 환경변수(`.env.example`·`src/vite-env.d.ts`), 빌드·의존성 파일, `shadcn/ui` 원본 컴포넌트 수정
+- API 계약·인증·SSE에 닿는 변경은 PR 전에 `contract-reviewer` 서브에이전트로 검토하고, 지적을 반영한다. 구현은 작업 세션(워커)이 직접 한다.
+- 화면 변경이면 브라우저(`npm run dev`)에서 확인한 화면·상태(Loading/Empty/Error, 권한 거부 등)를 본문에 적는다. 확인하지 않았으면 "브라우저 미확인"으로 적는다. 화면 변경이 없으면 "해당 없음"으로 적는다.
+- 본문 테스트 항목 형식: `lint·타입 검사·테스트·빌드 통과 (테스트 n passed)`. 돌리지 않았거나 실패한 명령은 그대로 적는다.
 
 ## Git 워크플로
 
 Git 규칙(브랜치·커밋·PR)은 [CONTRIBUTING.md](CONTRIBUTING.md)에 있다. 브랜치 생성·커밋·PR·병합 작업을 할 때만 읽는다. 규칙 원본은 Confluence다.
 
-- 작업 사이클 스킬: `/start AIS-n` → `/implement AIS-n`(서브에이전트 구현) → `/commit` → `/pr` → `/finish`
-- `main`, `develop`에 직접 커밋하지 않는다. `--no-verify`로 훅을 우회하지 않는다.
+- 작업 사이클(공통 플러그인 `aic`): `/aic:start AIS-n` → 구현 → `/aic:commit` → `/aic:pr` → `/aic:finish`
 - 프론트엔드 파일을 수정하면 PostToolUse 훅이 해당 파일에 Prettier·`eslint --fix`를 적용한다. 훅이 남은 린트 오류를 보고하면 그 위치를 고친다.
 - 훅이 파일을 다시 쓰므로, 같은 파일을 이어서 수정할 때는 최신 내용을 다시 읽고 수정한다.
 - 잠금 파일은 직접 편집하지 않는다. 의존성은 패키지 매니저 명령으로 바꾼다.
 
 ## 이슈 관리
 
-- Jira 프로젝트 / Confluence 스페이스: **AIS (AI 면접 시스템)** 만 참고한다.
 - 이 레포의 에픽은 AIS-12(개인 레이블 `frontend`), 하위 작업 AIS-52(8-1 레포 초기 구성·Vite 전환) → AIS-24(8-2 로그인·대기실) → AIS-25(8-3 실시간 면접 루프) → AIS-26(8-4 SSE·리포트 대시보드). 화면 설계는 AIS-32(완료, v0 프로토타입), 컨테이너 이미지는 AIS-45(9-3).
