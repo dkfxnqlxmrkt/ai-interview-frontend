@@ -1,0 +1,32 @@
+{
+  "reviewFlags": [
+    {
+      "title": "API 계약 (요청·응답 타입·에러 처리, contracts.md와 일치 확인)",
+      "pattern": "^src/api/"
+    },
+    {
+      "title": "인증·SSE (토큰 저장·갱신, 리다이렉트, 재연결)",
+      "pattern": "^src/auth/|[Ss]se|[Oo]auth|event-?source"
+    },
+    {
+      "title": "브라우저 API (카메라·마이크·STT 권한·정리)",
+      "pattern": "^src/hooks/|([Mm]edia|[Ss]peech|[Ss]tt|STT|[Rr]ecognition|[Ww]ebcam|[Cc]amera)"
+    },
+    {
+      "title": "라우트 (경로 추가·변경, OAuth 리다이렉트 경로)",
+      "pattern": "^src/(routes\\.tsx|root-layout\\.tsx|pages/)"
+    },
+    {
+      "title": "설정 (새 환경변수 확인)",
+      "pattern": "^(\\.env\\.example|src/vite-env\\.d\\.ts|vite\\.config\\.ts)$"
+    },
+    {
+      "title": "빌드·의존성",
+      "pattern": "^(package\\.json|package-lock\\.json|tsconfig[^/]*\\.json|eslint\\.config\\.js|\\.prettierrc\\.json|index\\.html|Dockerfile|Jenkinsfile|nginx[^/]*\\.conf)$"
+    },
+    {
+      "title": "shadcn/ui 원본 컴포넌트 수정 (꼭 필요한지 확인)",
+      "pattern": "^src/components/ui/"
+    }
+  ]
+}
