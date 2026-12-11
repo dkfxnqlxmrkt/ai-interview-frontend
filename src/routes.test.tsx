@@ -2,7 +2,16 @@ import { render, screen, waitFor } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { routes } from '@/routes'
-import { errorResponse, http, HttpResponse, server, sessionDetail, signInAsUser, url } from '@/test/server'
+import {
+  errorResponse,
+  http,
+  HttpResponse,
+  server,
+  sessionDetail,
+  signInAsUser,
+  tokenResponse,
+  url,
+} from '@/test/server'
 
 function renderAt(path: string) {
   const router = createMemoryRouter(routes, { initialEntries: [path] })
@@ -82,8 +91,19 @@ describe('라우트 (인증됨)', () => {
 
   it('복구 중에는 로딩 표시를 보여주고 보호 화면을 바로 보여주지 않는다', async () => {
     signInAsUser()
+    // 화면 모듈(lazy) 로딩이 먼저 끝나도 복구 중 상태를 볼 수 있게 토큰 갱신 응답을 잡아 둔다
+    let releaseRefresh!: () => void
+    const refreshHeld = new Promise<void>((resolve) => (releaseRefresh = resolve))
+    server.use(
+      http.post(url('/api/v1/auth/refresh'), async () => {
+        await refreshHeld
+        return HttpResponse.json(tokenResponse(1))
+      }),
+    )
     renderAt('/history')
-    expect(screen.getByText('로그인 상태를 확인하는 중...')).toBeInTheDocument()
+    expect(await screen.findByText('로그인 상태를 확인하는 중...')).toBeInTheDocument()
+    expect(document.title).not.toBe('내 면접 이력 | ai-interview')
+    releaseRefresh()
     await waitFor(() => expect(document.title).toBe('내 면접 이력 | ai-interview'))
   })
 
