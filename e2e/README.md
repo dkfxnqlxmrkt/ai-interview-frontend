@@ -8,22 +8,45 @@
 | --- | --- | --- |
 | infra (PostgreSQL·Kafka) | `localhost:5432`, `localhost:9092` | `ai-interview-infra`의 docker compose |
 | backend (local 프로필) | `http://localhost:8080` | `ai-interview-backend` README (예: `./gradlew bootRun`) |
-| AI Worker (Ollama) | `http://localhost:8000` | `ai-interview-worker` README |
+| AI Worker | `http://localhost:8000` | LLM 모드에 맞춰 띄운다 (아래 "LLM 모드") |
 | frontend dev | `http://localhost:5173` | 이미 떠 있으면 재사용, 없으면 Playwright가 `npm run dev`로 띄운다 |
 
 - 처음 한 번: `npx playwright install chromium` (sudo 불필요, `~/.cache/ms-playwright`)
 - real-stt는 설치된 Google Chrome(`channel: 'chrome'`)을 쓴다.
-- 주소를 바꾸려면 `E2E_BASE_URL`(frontend), `E2E_API_BASE_URL`(backend) 환경변수.
+- 주소를 바꾸려면 `E2E_BASE_URL`(frontend), `E2E_API_BASE_URL`(backend), `E2E_WORKER_BASE_URL`(AI Worker) 환경변수.
+
+## LLM 모드
+
+AI Worker의 LLM 설정에 따라 E2E를 나눈다(AIS-59). 로컬 CPU Ollama는 꼬리 질문 제한(11초)·리포트 예산(480초)을 넘기므로, 시간 제한을 늘리지 않고 흐름은 fake로, 실패 경로는 outage로 검증한다. worker 쪽 설명은 [ai-interview-worker/docs/e2e-llm-modes.md](../../ai-interview-worker/docs/e2e-llm-modes.md).
+
+| 모드 (`E2E_LLM_MODE`) | worker 환경변수 | `/health/llm` 기대값 | 명령 | 시나리오 |
+| --- | --- | --- | --- | --- |
+| `fake` (기본) | `LLM_PROVIDER=fake` | `{"llmProvider":"fake","reachable":true}` | `npm run test:e2e` | 1, 2(`@fake`) |
+| `outage` | `LLM_PROVIDER=ollama OLLAMA_BASE_URL=http://127.0.0.1:1` | `{"llmProvider":"ollama","reachable":false}` | `npm run test:e2e:outage` | 1, 3(`@outage`) |
+| `real` (수동) | `LLM_PROVIDER=ollama` + `ollama serve` | `{"llmProvider":"ollama","reachable":true}` | `npm run test:e2e:real` | 1 |
+
+- worker 기동: `ai-interview-worker` 레포 루트에서 venv를 활성화하고 `<환경변수> uvicorn app.main:app --port 8000`. Kafka Consumer를 켠 worker는 하나만 띄운다(채점·리포트용).
+- 시작 점검: `e2e/global-setup.ts`가 테스트 전에 worker `GET /health/llm`을 호출해 기대값과 다르거나 응답이 없으면 바로 실패한다. 메시지에 기대 모드·실제 응답·worker 기동 명령이 나온다.
+- 모드 전용 시나리오는 태그(`{ tag: '@fake' }`)를 달고, `playwright.config.ts`가 다른 모드 태그를 `grepInvert`로 뺀다. 태그 없는 시나리오는 모든 모드에서 돈다.
+- 대기 한도(테스트 timeout, 질문 생성 대기)는 모드별로 `e2e/support/llm-mode.ts`의 `MODE_LIMITS`에 있다. 앱·worker의 시간 제한·예산 값은 바꾸지 않는다.
+
+| 모드 | 동작 | 소요 (실측 2026-12-11) |
+| --- | --- | --- |
+| fake | 질문 생성 수백 ms. Q2·Q4는 꼬리 질문(5문항 기준 MAIN·FOLLOW_UP·MAIN·FOLLOW_UP·MAIN), 채점·리포트는 면접 종료 직후 완료 | 전체 약 36초 (시나리오 2 약 30초, 대부분 침묵 자동 제출 대기) |
+| outage | 꼬리 질문 차례에 즉시 MAIN 대체(배지 없음). 문항 채점 `FAILED`, 재시도 뒤 DLQ로 세션 `FAILED` | 전체 약 1.4분. finish → 세션 `FAILED` 약 47초 (worker 예상 25~30초, 상한 약 85초. 한도 120초) |
+| real | 로컬 Ollama. 꼬리 질문 7~13초, 채점 9~22초. 꼬리 질문은 제한 시간을 넘기면 MAIN으로 대체될 수 있다 | 수동 실행용. 완료 기준에 넣지 않는다 |
 
 ## 명령
 
 ```bash
-npm run test:e2e           # 기본: 시나리오 1·2 (가짜 카메라·마이크·STT). 실제 STT 제외
-npm run test:e2e:real-stt  # 실제 Web Speech API 인식 (네트워크·Google 음성 서비스 필요)
+npm run test:e2e           # 기본 fake 모드: 시나리오 1·2 (가짜 카메라·마이크·STT). 실제 STT 제외
+npm run test:e2e:outage    # outage 모드: 시나리오 1·3
+npm run test:e2e:real      # real 모드(로컬 Ollama, 수동): 시나리오 1
+npm run test:e2e:real-stt  # 실제 Web Speech API 인식 (네트워크·Google 음성 서비스 필요). E2E_LLM_MODE 기본 fake
 npx playwright show-report # 마지막 실행 HTML 리포트 (playwright-report/)
 ```
 
-AI Worker가 로컬 LLM으로 질문을 만들어 문항마다 수 초~수십 초 걸린다. 질문 내용은 매번 다르므로 형태(질문 존재, 배지, 진행 수, 상태 코드)만 검사한다.
+fake·outage 모드는 질문이 고정 문장이거나 지식 베이스 본질문이라 결과가 매번 같다. 질문 문장 자체가 아니라 형태(질문 존재, 유형 배지, 진행 수, 상태 코드)와 Core API 상태(`status`, `analysisStatus`)를 검사한다.
 
 ## 구성
 
@@ -32,9 +55,13 @@ AI Worker가 로컬 LLM으로 질문을 만들어 문항마다 수 초~수십 �
 | `fixtures.ts` | `account`(실행마다 UUID loginId로 가입, 비밀번호 랜덤), `authedPage`(API 로그인 → Refresh Token을 앱 저장소에 주입), 모든 페이지에 getUserMedia 기록기 |
 | `support/fake-speech.ts` | 가짜 `SpeechRecognition`·`webkitSpeechRecognition`(`addInitScript`). `speak()`이 중간·최종 결과를 흘리고 멈춘다 |
 | `support/media-tracker.ts` | getUserMedia 스트림 기록 → 화면을 떠난 뒤 live 트랙 0 확인 |
-| `support/interview.ts` | 대기실 카메라 재생 확인, 세션 생성(`startInterview`), 질문 표시 확인 |
-| `scenario-1-login-lobby.spec.ts` | 화면 폼 로그인 → 카메라 재생·마이크 레벨 → 직군·경력 → 세션 생성 → 첫 질문·`Q1 / maxQuestions` |
-| `scenario-2-interview-loop.spec.ts` | 발화 → 침묵 카운트다운 → 자동 제출 202 → 다음 질문(꼬리 질문 배지) → `maxQuestions` → 마지막 202 뒤 `finish` → `/report/:id` → 트랙·STT 정리 |
+| `global-setup.ts` | 시작 점검: worker `/health/llm`이 `E2E_LLM_MODE` 기대값과 같은지 |
+| `support/llm-mode.ts` | 모드 정의, `/health/llm` 기대값, worker 기동 명령, 모드별 대기 한도, 제외 태그 |
+| `support/interview.ts` | 대기실 카메라 재생 확인, 세션 생성(`startInterview`), 질문 표시 확인, 가짜 STT로 모든 문항 답변·종료(`answerAllQuestions`) |
+| `support/report.ts` | 면접 종료 뒤 리포트 결과 확인(`expectReportOutcome`, `waitForSessionOutcome`). 지금은 세션 조회 API만 본다 |
+| `scenario-1-login-lobby.spec.ts` | (모든 모드) 화면 폼 로그인 → 카메라 재생·마이크 레벨 → 직군·경력 → 세션 생성 → 첫 질문·`Q1 / maxQuestions` |
+| `scenario-2-interview-loop.spec.ts` | (`@fake`) 발화 → 침묵 카운트다운 → 자동 제출 202 → Q2 꼬리 질문 배지(필수) → `maxQuestions` → 마지막 202 뒤 `finish` → `/report/:id` → 트랙·STT 정리 → 문항 `analysisStatus` `COMPLETED`·세션 `COMPLETED` |
+| `scenario-3-llm-outage.spec.ts` | (`@outage`) 같은 면접 루프에서 모든 문항이 MAIN(꼬리 질문 차례에 배지 없음) → 종료 → 세션 `FAILED`(폴링 한도 120초)·문항 `FAILED` |
 | `real-stt/` | 실제 음성 인식 (아래) |
 
 - 가짜 장치: `--use-fake-device-for-media-stream`, `--use-fake-ui-for-media-stream`, 권한 `camera`·`microphone` 허용, `--autoplay-policy=no-user-gesture-required`(마이크 레벨 AudioContext).
@@ -52,4 +79,14 @@ AI Worker가 로컬 LLM으로 질문을 만들어 문항마다 수 초~수십 �
 
 ## 이어 붙이기 (AIS-26)
 
-시나리오 2는 `/report/:sessionId?status=ANALYZING`으로 이동한 데서 끝난다. SSE(`REPORT_READY`) 수신·리포트 대시보드 검사는 `startInterview`·`speak`로 면접을 끝낸 뒤 같은 페이지에서 이어서 쓴다.
+시나리오 2(fake)·3(outage)는 면접을 끝내 `/report/:sessionId?status=ANALYZING`으로 이동한 뒤 `support/report.ts`의 `expectReportOutcome(page, request, accessToken, sessionId, 'COMPLETED' | 'FAILED', { timeoutMs })`로 리포트 결과를 확인한다. 지금은 Core API 세션 `status`만 보고, 화면은 검사하지 않는다(`/report/:id`는 아직 v0 데모 화면).
+
+AIS-26 구현 뒤에는 `expectReportOutcome`의 "화면 검사 자리"에 이어 붙인다. 두 시나리오가 그대로 화면 검사까지 하게 된다.
+
+| 결과 | 시나리오 | 붙일 화면 검사 |
+| --- | --- | --- |
+| `COMPLETED` | 2 (fake) | SSE `REPORT_READY` 알림(토스트·읽지 않음 배지) → 리포트 대시보드(종합 점수·문항별 피드백) |
+| `FAILED` | 3 (outage) | SSE `REPORT_FAILED` 알림 → 실패 안내·재분석 버튼 |
+
+- 세션 조회 토큰은 fixture `tokens.accessToken`(API 로그인)을 쓴다. 앱이 쓰는 토큰과 따로다.
+- SSE 재연결·상태 재조회 검사는 `waitForSessionOutcome`으로 서버 상태를 먼저 맞춘 뒤 화면과 비교한다.

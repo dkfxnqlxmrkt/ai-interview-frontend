@@ -49,11 +49,13 @@ npm run build          # 프로덕션 빌드 (tsc -b && vite build → dist/)
 
 ```bash
 npx playwright install chromium  # 처음 한 번 (sudo 불필요)
-npm run test:e2e                 # 시나리오 1·2: 로그인 → 대기실 → 면접 루프 → 종료 (가짜 카메라·마이크·STT)
+npm run test:e2e                 # fake 모드(기본): 시나리오 1·2 — 로그인 → 대기실 → 면접 루프(꼬리 질문) → 종료 → 채점·리포트 완료
+npm run test:e2e:outage          # outage 모드: 시나리오 1·3 — 꼬리 질문 MAIN 대체 → 종료 → 세션 FAILED
 npm run test:e2e:real-stt        # 실제 Web Speech API 인식 (Google Chrome·네트워크). 먼저 bash e2e/real-stt/make-answer-wav.sh
 ```
 
 - 전제: infra(PostgreSQL·Kafka), backend `:8080`(local 프로필), AI Worker `:8000`이 떠 있어야 한다. frontend dev `:5173`은 떠 있으면 재사용한다.
+- AI Worker는 `E2E_LLM_MODE`(fake 기본·outage·real)에 맞는 LLM 설정으로 띄운다. 시작 점검이 worker `/health/llm`을 확인해 다르면 바로 실패한다. 모드 표는 e2e/README.md "LLM 모드".
 - 테스트 계정은 실행마다 UUID loginId로 가입한다. 가짜 STT·미디어 기록기는 `e2e/support/`에 두고 앱 코드에 테스트용 분기를 넣지 않는다.
 - 산출물 `playwright-report/`, `test-results/`, `e2e/real-stt/fixtures/`(합성 음성)는 커밋하지 않는다.
 
