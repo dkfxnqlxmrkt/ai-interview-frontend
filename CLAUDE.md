@@ -43,6 +43,20 @@ npm run build          # 프로덕션 빌드 (tsc -b && vite build → dist/)
 - 라우트 테스트는 `createMemoryRouter(routes, { initialEntries })`로 렌더링한다. (`src/routes.test.tsx`)
 - dev 서버 포트는 5173 고정(`strictPort`)이다. 이미 쓰고 있으면 실패하므로 띄운 서버는 끝나면 종료한다.
 
+### E2E (Playwright, 선택)
+
+실제 서버가 필요해 위 필수 검증 명령에는 넣지 않는다. 면접 흐름(인증·대기실·면접 루프)을 바꾸면 돌리고 결과를 PR 본문에 적는다. 자세한 내용은 [e2e/README.md](e2e/README.md).
+
+```bash
+npx playwright install chromium  # 처음 한 번 (sudo 불필요)
+npm run test:e2e                 # 시나리오 1·2: 로그인 → 대기실 → 면접 루프 → 종료 (가짜 카메라·마이크·STT)
+npm run test:e2e:real-stt        # 실제 Web Speech API 인식 (Google Chrome·네트워크). 먼저 bash e2e/real-stt/make-answer-wav.sh
+```
+
+- 전제: infra(PostgreSQL·Kafka), backend `:8080`(local 프로필), AI Worker `:8000`이 떠 있어야 한다. frontend dev `:5173`은 떠 있으면 재사용한다.
+- 테스트 계정은 실행마다 UUID loginId로 가입한다. 가짜 STT·미디어 기록기는 `e2e/support/`에 두고 앱 코드에 테스트용 분기를 넣지 않는다.
+- 산출물 `playwright-report/`, `test-results/`, `e2e/real-stt/fixtures/`(합성 음성)는 커밋하지 않는다.
+
 ## 환경변수
 
 `.env.example`을 `.env.local`로 복사해 쓴다. 타입은 `src/vite-env.d.ts`의 `ImportMetaEnv`에 함께 추가한다.
@@ -72,6 +86,7 @@ src/
     site-header.tsx  media-preview.tsx  test-controls.tsx  sse-test-button.tsx
   lib/                   # utils(cn), mock-data(v0 가짜 데이터, 연동 시 제거)
   test/setup.ts          # Vitest 설정
+e2e/                     # Playwright E2E (fixtures, support/, 시나리오, real-stt/) — e2e/README.md
 public/                  # 파비콘, 정적 이미지
 ```
 
