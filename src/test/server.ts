@@ -3,6 +3,7 @@ import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import { API_BASE_URL } from '@/api/client'
 import { NOTIFICATIONS_SUBSCRIBE_PATH } from '@/api/notifications'
+import { sseDataViolation } from '@/test/contracts'
 import type {
   CreateSessionResponse,
   ErrorCode,
@@ -25,7 +26,10 @@ const encoder = new TextEncoder()
 export type SseConnection = {
   /** 요청의 Authorization 헤더 */
   authorization: string | null
+  /** data가 계약(rest/notifications/sse-*.data)에 맞지 않으면 예외를 던진다 */
   send: (event: string, data: unknown, id?: string) => void
+  /** 계약 검사 없이 보낸다. 형식이 틀린 data를 클라이언트가 견디는지 볼 때만 쓴다 */
+  sendUnchecked: (event: string, data: unknown, id?: string) => void
   /** 서버가 스트림을 정상 종료한다 (30분 타임아웃 등) */
   close: () => void
   readonly closed: boolean
@@ -46,6 +50,11 @@ export function openSseStream(request: Request): { connection: SseConnection; re
   const connection: SseConnection = {
     authorization: request.headers.get('Authorization'),
     send(event, data, id) {
+      const violation = sseDataViolation(event, data)
+      if (violation) throw new Error(violation)
+      connection.sendUnchecked(event, data, id)
+    },
+    sendUnchecked(event, data, id) {
       if (closed) return
       const idLine = id === undefined ? '' : `id:${id}\n`
       controller.enqueue(encoder.encode(`${idLine}event:${event}\ndata:${JSON.stringify(data)}\n\n`))

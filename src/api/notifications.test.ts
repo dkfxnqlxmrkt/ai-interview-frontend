@@ -55,8 +55,9 @@ describe('subscribeNotifications (SSE 알림 구독)', () => {
     const { events, connected } = subscribe()
     await vi.waitFor(() => expect(connected).toHaveLength(1))
 
-    sse.latest().send('REPORT_READY', { sessionId: '42' })
-    sse.latest().send('REPORT_READY', { sessionId: 42 })
+    // 계약 위반 data를 일부러 보낸다 (클라이언트가 무시하는지 확인)
+    sse.latest().sendUnchecked('REPORT_READY', { sessionId: '42' })
+    sse.latest().sendUnchecked('REPORT_READY', { sessionId: 42 })
     sse.latest().send('SOMETHING_ELSE', { sessionId: 42 })
     sse.latest().send('REPORT_FAILED', { sessionId: 7 })
     await vi.waitFor(() => expect(events).toHaveLength(1))
