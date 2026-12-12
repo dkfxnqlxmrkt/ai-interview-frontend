@@ -1,4 +1,6 @@
 // Core API 요청·응답 타입. 필드 이름·타입·nullable은 Confluence 3-2(REST·SSE API) 그대로 쓴다.
+// 기계 검증 원본은 backend 계약(src/test/resources/contracts/rest, JSON Schema)이다. 타입을 직접 대조하지는 않고,
+// 이 타입으로 쓴 목 응답(src/test/setup.ts 가드)과 계약 예시 처리(src/test/contracts.test.tsx)로 확인한다.
 // 화면에서 같은 타입을 다시 정의하지 않고 이 모듈을 가져다 쓴다.
 
 // ---------------------------------------------------------------------------
@@ -203,8 +205,10 @@ export type QaLogDetail = {
   questionText: string
   /** 미답변 문항이면 null */
   answerText: string | null
-  answerTimeSec: number | null
-  analysisStatus: AnalysisStatus | null
+  /** 미답변 문항이면 0 (null 아님) */
+  answerTimeSec: number
+  /** 미답변 문항은 PENDING(진행 중) 또는 SKIPPED(종료 후) */
+  analysisStatus: AnalysisStatus
   /** COMPLETED 전에는 항상 null (실전 모드) */
   score: number | null
   aiFeedback: string | null
@@ -252,16 +256,16 @@ export type SessionSummaryResponse = {
   completedAt: string | null
 }
 
-/** 범주별 점수 (각 0~100). backend CategoryScores는 Double이라 값이 빠질 수 있다 */
+/** 범주별 점수 (각 0~100). 리포트가 있으면 네 값 모두 있다 (계약 rest/interviews/get-report) */
 export type CategoryScores = {
   /** 직무 전문성 */
-  expertise: number | null
+  expertise: number
   /** 논리성 */
-  logic: number | null
+  logic: number
   /** 전달력 */
-  communication: number | null
+  communication: number
   /** 태도·인성 */
-  attitude: number | null
+  attitude: number
 }
 
 /** 리포트 문항. SKIPPED 문항도 포함되며 score·aiFeedback은 null */
@@ -270,7 +274,7 @@ export type ReportItem = {
   questionType: QuestionType
   questionText: string
   answerText: string | null
-  analysisStatus: AnalysisStatus | null
+  analysisStatus: AnalysisStatus
   score: number | null
   aiFeedback: string | null
   /** 모범 답안 요약. 근거가 없으면 null */
