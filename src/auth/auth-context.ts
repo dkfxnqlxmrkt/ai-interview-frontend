@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import type { SignupRequest, UserResponse } from '@/api/types'
+import type { SignupRequest, UpdateUserRequest, UserResponse } from '@/api/types'
 
 /**
  * - loading: 새로고침 후 Refresh Token으로 로그인 상태를 복구하는 중
@@ -24,8 +24,10 @@ export type AuthContextValue = {
   completeOAuthLogin: (code: string) => Promise<UserResponse>
   /** 서버 Refresh Token 폐기(실패해도 무시) 후 로컬 토큰 삭제 */
   logout: () => Promise<void>
-  /** 프로필을 다시 불러온다 */
-  refreshUser: () => Promise<UserResponse>
+  /** 프로필을 다시 불러와 user를 바꾼다. signal로 취소하면 ApiError(ABORTED) */
+  refreshUser: (options?: { signal?: AbortSignal }) => Promise<UserResponse>
+  /** 프로필을 수정하고 응답으로 user를 바꾼다. 실패: ApiError (INVALID_INPUT, DUPLICATE_PHONE_NUMBER 등) */
+  updateProfile: (request: UpdateUserRequest) => Promise<UserResponse>
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null)

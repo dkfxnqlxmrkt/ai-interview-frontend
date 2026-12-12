@@ -115,6 +115,7 @@ export const meResponse: UserResponse = {
   gender: 'M',
   role: 'ROLE_USER',
   createdAt: '2026-12-01T09:00:00',
+  oauthConnections: [],
 }
 
 export const sessionResponse: CreateSessionResponse = {
