@@ -21,9 +21,9 @@ AI Worker의 LLM 설정에 따라 E2E를 나눈다(AIS-59). 로컬 CPU Ollama는
 
 | 모드 (`E2E_LLM_MODE`) | worker 환경변수 | `/health/llm` 기대값 | 명령 | 시나리오 |
 | --- | --- | --- | --- | --- |
-| `fake` (기본) | `LLM_PROVIDER=fake` | `{"llmProvider":"fake","reachable":true}` | `npm run test:e2e` | 1, 2(`@fake`), 4(전체) |
-| `outage` | `LLM_PROVIDER=ollama OLLAMA_BASE_URL=http://127.0.0.1:1` | `{"llmProvider":"ollama","reachable":false}` | `npm run test:e2e:outage` | 1, 3(`@outage`), 4(태그 없는 4개) |
-| `real` (수동) | `LLM_PROVIDER=ollama` + `ollama serve` | `{"llmProvider":"ollama","reachable":true}` | `npm run test:e2e:real` | 1, 4(태그 없는 4개) |
+| `fake` (기본) | `LLM_PROVIDER=fake` | `{"llmProvider":"fake","reachable":true}` | `npm run test:e2e` | 1, 2(`@fake`), 4(전체), 5 |
+| `outage` | `LLM_PROVIDER=ollama OLLAMA_BASE_URL=http://127.0.0.1:1` | `{"llmProvider":"ollama","reachable":false}` | `npm run test:e2e:outage` | 1, 3(`@outage`), 4(태그 없는 4개), 5 |
+| `real` (수동) | `LLM_PROVIDER=ollama` + `ollama serve` | `{"llmProvider":"ollama","reachable":true}` | `npm run test:e2e:real` | 1, 4(태그 없는 4개), 5 |
 
 - worker 기동: `ai-interview-worker` 레포 루트에서 venv를 활성화하고 `<환경변수> uvicorn app.main:app --port 8000`. Kafka Consumer를 켠 worker는 하나만 띄운다(채점·리포트용).
 - 시작 점검: `e2e/global-setup.ts`가 테스트 전에 worker `GET /health/llm`을 호출해 기대값과 다르거나 응답이 없으면 바로 실패한다. 메시지에 기대 모드·실제 응답·worker 기동 명령이 나온다.
@@ -39,7 +39,7 @@ AI Worker의 LLM 설정에 따라 E2E를 나눈다(AIS-59). 로컬 CPU Ollama는
 ## 명령
 
 ```bash
-npm run test:e2e           # 기본 fake 모드: 시나리오 1·2·4 (가짜 카메라·마이크·STT). 실제 STT 제외
+npm run test:e2e           # 기본 fake 모드: 시나리오 1·2·4·5 (가짜 카메라·마이크·STT). 실제 STT 제외
 npm run test:e2e:outage    # outage 모드: 시나리오 1·3과 시나리오 4의 태그 없는 테스트
 npm run test:e2e:real      # real 모드(로컬 Ollama, 수동): 시나리오 1
 npm run test:e2e:real-stt  # 실제 Web Speech API 인식 (네트워크·Google 음성 서비스 필요). E2E_LLM_MODE 기본 fake
@@ -64,6 +64,7 @@ fake·outage 모드는 질문이 고정 문장이거나 지식 베이스 본질�
 | `scenario-2-interview-loop.spec.ts` | (`@fake`) 발화 → 침묵 카운트다운 → 자동 제출 202 → Q2 꼬리 질문 배지(필수) → `maxQuestions` → 마지막 202 뒤 `finish` → `/report/:id` → 트랙·STT 정리 → 문항 `analysisStatus` `COMPLETED`·세션 `COMPLETED` → SSE `REPORT_READY` 알림·리포트 대시보드 |
 | `scenario-3-llm-outage.spec.ts` | (`@outage`) 같은 면접 루프에서 모든 문항이 MAIN(꼬리 질문 차례에 배지 없음) → 종료 → 세션 `FAILED`(폴링 한도 120초)·문항 `FAILED` → SSE `REPORT_FAILED` 알림·실패 안내 → 재분석 → `ANALYZING` |
 | `scenario-4-history-notifications.spec.ts` | 이력·리포트 접근·알림 (아래 "이력·알림 검사") |
+| `scenario-5-profile.spec.ts` | (모든 모드) 마이페이지 내 프로필 조회·수정·중복 전화번호 (아래 "프로필 검사") |
 | `real-stt/` | 실제 음성 인식 (아래) |
 
 - 가짜 장치: `--use-fake-device-for-media-stream`, `--use-fake-ui-for-media-stream`, 권한 `camera`·`microphone` 허용, `--autoplay-policy=no-user-gesture-required`(마이크 레벨 AudioContext).
@@ -109,3 +110,12 @@ fake·outage 모드는 질문이 고정 문장이거나 지식 베이스 본질�
 - 이력 페이지 크기는 앱 코드(`HISTORY_PAGE_SIZE`)를 바꾸지 않고 요청에서 읽는다. 크기가 바뀌어도 테스트가 따라간다.
 - dev 서버는 React StrictMode라 첫 이력 조회가 한 번 취소되고 다시 나간다. 오류 테스트는 그래서 횟수가 아니라 `다시 시도` 전/후로 가로챈다.
 - 토스트 테스트는 `toastAfterFinishMs` 주석(finish → 토스트 표시 시간)을 남긴다.
+
+## 프로필 검사 (AIS-60, 시나리오 5)
+
+| 테스트 | 준비 | 검사 |
+| --- | --- | --- |
+| 조회·수정·새로고침 | 새 계정(일반 가입) | 가입 이름·이메일 표시 · `연동된 소셜 계정이 없습니다.`(API `oauthConnections` `[]`) · 이름·전화번호(랜덤)·생년월일·성별 수정 → PATCH 200 · 저장 토스트 · 이력 머리말 이름 갱신 · 새로고침 뒤에도 바뀐 값 · API 조회 값 일치 |
+| 중복 전화번호 | 다른 계정이 API로 전화번호를 먼저 등록 | 같은 번호로 저장 → PATCH 409 · 전화번호 필드 `aria-invalid`·오류 문구 · API 조회 값은 그대로 `null` |
+
+- Google 연동 표시(제공자·연동일)는 E2E에서 실제 OAuth를 돌릴 수 없어 단위 테스트(`src/components/history/profile-section.test.tsx`)로 검증한다.
