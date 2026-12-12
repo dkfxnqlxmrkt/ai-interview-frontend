@@ -98,7 +98,15 @@ export type OAuthTokenRequest = {
 
 export type UserRole = 'ROLE_USER' | 'ROLE_ADMIN'
 
-/** GET /api/v1/users/me 응답 (backend UserController.UserResponse 기준, 3-2 추가 예정) */
+/** 소셜 연동 1건 (3-2 문서 1-5) */
+export type OAuthConnection = {
+  /** 제공자 이름 (예: GOOGLE) */
+  provider: string
+  /** 연동일. 오프셋 없는 LocalDateTime 문자열 */
+  connectedAt: string
+}
+
+/** GET·PATCH /api/v1/users/me 응답 (3-2 문서 1-5) */
 export type UserResponse = {
   userId: number
   name: string
@@ -110,6 +118,23 @@ export type UserResponse = {
   role: UserRole
   /** 오프셋 없는 LocalDateTime 문자열 */
   createdAt: string
+  /** 소셜 연동 목록. 연동일 오름차순, 없으면 빈 배열 (null 아님) */
+  oauthConnections: OAuthConnection[]
+}
+
+/**
+ * PATCH /api/v1/users/me 요청. 보낸 항목만 바꾼다 (null·생략은 변경 없음 → 값을 지울 수 없다).
+ * 위반 시 400 INVALID_INPUT(fieldErrors), 전화번호 중복 409 DUPLICATE_PHONE_NUMBER
+ */
+export type UpdateUserRequest = {
+  /** 1~100자 */
+  name?: string
+  /** 숫자와 - 9~20자 */
+  phoneNumber?: string
+  /** YYYY-MM-DD, 과거 날짜 */
+  birthDate?: string
+  /** 최대 10자 */
+  gender?: string
 }
 
 // ---------------------------------------------------------------------------

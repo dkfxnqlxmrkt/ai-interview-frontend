@@ -9,8 +9,9 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 | 3-2 REST·SSE API | 38830092 | [3-2. REST·SSE API 명세](https://dkfxnqlxmrkt.atlassian.net/wiki/spaces/AIS/pages/38830092/3-2.+REST+SSE+API) |
 | 5-1 화면 설계서 | 39976964 | [5-1. 화면 구조 및 프로토타입 설계서 (UI/UX)](https://dkfxnqlxmrkt.atlassian.net/wiki/spaces/AIS/pages/39976964/5-1.+UI+UX) |
 
-마지막 동기화: 2026-12-11 (1-1 v6, 2-3 v1, 3-2 v14, 5-1 v4)
+마지막 동기화: 2026-12-12 (1-1 v6, 2-3 v1, 3-2 v15, 5-1 v4)
 
+- 3-2 v15 메시지: "AIS-60: 내 프로필 응답에 oauthConnections 추가"
 - 3-2 v14 메시지: "내 프로필 응답 형식(1-5)·X-Trace-Id 요청 헤더 추가 (AIS-24)"
 - 3-2 v13 메시지: "AI Worker 오류 응답 형식 추가 (AIS-21)" — 내부 AI API(3-2 문서 3장)라 이 요약에는 넣지 않음
 - 1-1 v6 메시지: "AIS-11: 파티션 키 표기를 sessionId로 통일 (3-3 기준)"
@@ -159,14 +160,16 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
   "birthDate": "1998-03-15",
   "gender": "M",
   "role": "ROLE_USER",
-  "createdAt": "2026-12-01T09:00:00"
+  "createdAt": "2026-12-01T09:00:00",
+  "oauthConnections": [{ "provider": "GOOGLE", "connectedAt": "2026-12-12T13:33:10.123456" }]
 }
 ```
 
 - `phoneNumber`·`birthDate`(`YYYY-MM-DD`)·`gender`(최대 10자): nullable
 - `role`: `ROLE_USER` | `ROLE_ADMIN`
 - `PATCH` 검증: `name` 1~100자, `phoneNumber` 숫자와 `-` 9~20자, `birthDate` 과거 날짜 → 위반 시 `400 INVALID_INPUT`, 전화번호 중복 `409 DUPLICATE_PHONE_NUMBER`
-- 소셜 연동 정보(5-1 `/history`)는 이 응답에 없다.
+- `PATCH`는 보낸 항목만 변경한다. `null`·생략은 "변경 없음"이라 **등록된 값을 지울 수 없다** (빈 문자열은 검증 위반). `GET`·`PATCH` 응답 형식은 같다.
+- `oauthConnections`: 소셜 연동 목록. `provider`는 제공자 이름(`GOOGLE` 등), `connectedAt`은 오프셋 없는 LocalDateTime(소수 초 포함 가능). 연동일 오름차순, 없으면 항상 `[]`(null 아님). 소셜 식별자는 내려주지 않는다. 연동 추가·해제 API 없음(표시만)
 
 ### 2-3. 계정 잠금 (3-2 문서 1-4)
 
@@ -465,5 +468,5 @@ IN_PROGRESS ──finish──▶ ANALYZING ──리포트 생성──▶ COMP
 | --- | --- | --- |
 | 1 | 5-1은 `/interview/:sessionId`, `/report/:sessionId`인데 `src/routes.tsx`·CLAUDE.md는 `/interview`, `/report` | AIS-24 (세션 생성 후 이동 경로) |
 | 2 | `/oauth2/callback` 라우트가 3-2 문서 1-2에는 있고 5-1 IA 표에는 없음 | AIS-24에서 라우트 추가 |
-| 3 | `GET /users/me` 응답에 소셜 연동 정보가 없음 (3-2 v14에서 응답 형식은 추가됨). 5-1 `/history`의 "소셜 연동 정보" 표시 근거 없음 | AIS-26에서 판단 |
+| 3 | ~~`GET /users/me` 응답에 소셜 연동 정보가 없음~~ → 3-2 v15에서 `oauthConnections` 추가로 해소 | AIS-60 |
 | 4 | 5-1 화면 표에 `POST /auth/logout` 누락 (헤더에 로그아웃 메뉴는 있음) | 사소 |

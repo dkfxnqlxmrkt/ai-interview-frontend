@@ -56,8 +56,8 @@ npm run build          # 프로덕션 빌드 (tsc -b && vite build → dist/)
 
 ```bash
 npx playwright install chromium  # 처음 한 번 (sudo 불필요)
-npm run test:e2e                 # fake 모드(기본): 시나리오 1·2·4 — 로그인 → 대기실 → 면접 루프(꼬리 질문) → 종료 → 채점·리포트 완료, 이력·토스트·404·로그아웃 SSE 종료
-npm run test:e2e:outage          # outage 모드: 시나리오 1·3(+4의 태그 없는 테스트) — 꼬리 질문 MAIN 대체 → 종료 → 세션 FAILED
+npm run test:e2e                 # fake 모드(기본): 시나리오 1·2·4·5 — 로그인 → 대기실 → 면접 루프(꼬리 질문) → 종료 → 채점·리포트 완료, 이력·토스트·404·로그아웃 SSE 종료, 프로필 조회·수정
+npm run test:e2e:outage          # outage 모드: 시나리오 1·3(+4의 태그 없는 테스트, 5) — 꼬리 질문 MAIN 대체 → 종료 → 세션 FAILED
 npm run test:e2e:real-stt        # 실제 Web Speech API 인식 (Google Chrome·네트워크). 먼저 bash e2e/real-stt/make-answer-wav.sh
 ```
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import * as authApi from '@/api/auth'
-import type { SignupRequest, TokenResponse, UserResponse } from '@/api/types'
-import { getMe } from '@/api/users'
+import type { SignupRequest, TokenResponse, UpdateUserRequest, UserResponse } from '@/api/types'
+import { getMe, updateMe } from '@/api/users'
 import { AuthContext, type AuthContextValue, type AuthStatus } from '@/auth/auth-context'
 import { SignupLoginFailedError } from '@/auth/signup-error'
 import { hasRefreshToken, subscribeTokens } from '@/auth/token-store'
@@ -123,9 +123,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setState(UNAUTHENTICATED)
   }, [])
 
-  const refreshUser = useCallback(async () => {
-    const user = await getMe()
+  const refreshUser = useCallback(async (options: { signal?: AbortSignal } = {}) => {
+    const user = await getMe(options)
     setState({ status: 'authenticated', user })
+    return user
+  }, [])
+
+  const updateProfile = useCallback(async (request: UpdateUserRequest) => {
+    const user = await updateMe(request)
+    // 저장 중 로그아웃했다면 사용자를 되살리지 않는다
+    setState((prev) => (prev.status === 'authenticated' ? { status: 'authenticated', user } : prev))
     return user
   }, [])
 
@@ -138,8 +145,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       completeOAuthLogin,
       logout,
       refreshUser,
+      updateProfile,
     }),
-    [state, loginWithPassword, signup, completeOAuthLogin, logout, refreshUser],
+    [state, loginWithPassword, signup, completeOAuthLogin, logout, refreshUser, updateProfile],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
