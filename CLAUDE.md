@@ -40,6 +40,9 @@ npm run build          # 프로덕션 빌드 (tsc -b && vite build → dist/)
 
 - 출력은 짧게 본다. 실패 재확인은 파일·테스트 이름으로 범위를 좁히고, 긴 출력은 `| tail -30` 등으로 자른다.
 - 테스트에서 백엔드는 호출하지 않는다. API는 모킹(MSW 등)하고, `getUserMedia`·`SpeechRecognition`·SSE는 가짜 구현으로 바꾼다.
+- 계약 테스트(AIS-31): `npm test`는 backend 계약(JSON Schema) `../ai-interview-backend/src/test/resources/contracts`를 읽는다(`CONTRACTS_DIR`로 덮어쓰기). 폴더가 없으면 테스트가 실패한다. CI는 backend `develop`의 이 폴더만 sparse checkout한다.
+  - 모든 목 응답(`HttpResponse.json(...)`)과 SSE 목 data는 `src/test/setup.ts`의 가드가 경로·상태 코드에 맞는 `rest/**` 스키마로 검사한다. 목은 계약 형식(모든 키, null 허용 필드는 `null`)으로 쓰고, 형식이 틀린 응답을 일부러 보낼 때는 계약에 없는 경로(`/api/v1/a`)나 `sendUnchecked`를 쓴다.
+  - 계약에 스키마가 늘면 `src/test/contracts.ts` 매핑과 `src/test/contracts.test.tsx`의 목록을 함께 고친다.
 - 라우트 테스트는 `createMemoryRouter(routes, { initialEntries })`로 렌더링한다. (`src/routes.test.tsx`)
 - dev 서버 포트는 5173 고정(`strictPort`)이다. 이미 쓰고 있으면 실패하므로 띄운 서버는 끝나면 종료한다.
 

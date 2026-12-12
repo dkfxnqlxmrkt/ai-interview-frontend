@@ -74,7 +74,7 @@ export function ReportCompleted({ session, report }: { session: SessionDetailRes
         <div className="flex flex-col gap-5">
           <ul className="grid gap-3 sm:grid-cols-2" aria-label="범주별 점수">
             {CATEGORY_OPTIONS.map(({ key, label }) => {
-              const score = report.categoryScores?.[key] ?? null
+              const score = report.categoryScores[key]
               return (
                 <li key={key} className="flex flex-col gap-1.5">
                   <div className="flex items-center justify-between text-sm">
@@ -82,10 +82,7 @@ export function ReportCompleted({ session, report }: { session: SessionDetailRes
                     <span className="font-mono font-medium tabular-nums">{formatScore(score)}</span>
                   </div>
                   <div className="h-2 overflow-hidden rounded-full bg-muted" role="presentation">
-                    <div
-                      className="h-full rounded-full bg-primary"
-                      style={{ width: `${score === null ? 0 : clampScore(score)}%` }}
-                    />
+                    <div className="h-full rounded-full bg-primary" style={{ width: `${clampScore(score)}%` }} />
                   </div>
                 </li>
               )

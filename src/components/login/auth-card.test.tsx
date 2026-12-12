@@ -105,6 +105,27 @@ describe('로그인 폼', () => {
     expect(await screen.findByText('이미 사용 중인 아이디입니다.')).toBeInTheDocument()
   })
 
+  it('회원가입 INVALID_INPUT의 fieldErrors[].message를 해당 필드에 표시한다', async () => {
+    server.use(
+      http.post(url('/api/v1/auth/signup'), () =>
+        errorResponse(400, 'INVALID_INPUT', '요청 값이 올바르지 않습니다.', [
+          { field: 'email', message: '올바른 형식의 이메일 주소여야 합니다' },
+          { field: 'name', message: '이름은 100자 이하여야 합니다' },
+        ]),
+      ),
+    )
+    renderLogin()
+    await userEvent.click(await screen.findByRole('tab', { name: '회원가입' }))
+    await userEvent.type(screen.getByLabelText('이름'), '홍길동')
+    await userEvent.type(screen.getByLabelText('아이디'), 'tester')
+    await userEvent.type(screen.getByLabelText('이메일'), 'user@example.com')
+    await userEvent.type(screen.getByLabelText('비밀번호'), 'password1!')
+    await userEvent.click(screen.getByRole('button', { name: '회원가입' }))
+    expect(await screen.findByText('올바른 형식의 이메일 주소여야 합니다')).toBeInTheDocument()
+    expect(screen.getByLabelText('이메일')).toHaveAccessibleDescription(/올바른 형식의 이메일/)
+    expect(screen.getByLabelText('이름')).toHaveAccessibleDescription(/이름은 100자 이하/)
+  })
+
   it('가입 후 자동 로그인이 실패하면 로그인 탭으로 전환하고 아이디를 채운다', async () => {
     server.use(
       http.post(url('/api/v1/auth/signup'), () => HttpResponse.json({ userId: 7 }, { status: 201 })),

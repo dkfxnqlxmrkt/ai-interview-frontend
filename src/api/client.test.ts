@@ -3,7 +3,16 @@ import { logout } from '@/api/auth'
 import { apiFetch, createTraceId, refreshSession } from '@/api/client'
 import { ApiError, isApiError } from '@/api/errors'
 import { getAccessToken, getRefreshToken, REFRESH_TOKEN_KEY, setTokens } from '@/auth/token-store'
-import { errorResponse, http, HttpResponse, server, tokenResponse, url } from '@/test/server'
+import {
+  errorResponse,
+  http,
+  HttpResponse,
+  meResponse,
+  server,
+  sessionResponse,
+  tokenResponse,
+  url,
+} from '@/test/server'
 
 function login(n = 1) {
   setTokens(tokenResponse(n))
@@ -27,7 +36,7 @@ describe('apiFetch 요청 헤더', () => {
     server.use(
       http.get(url('/api/v1/users/me'), ({ request }) => {
         headers = request.headers
-        return HttpResponse.json({ ok: true })
+        return HttpResponse.json(meResponse)
       }),
     )
     await apiFetch('/api/v1/users/me')
@@ -57,7 +66,7 @@ describe('apiFetch 요청 헤더', () => {
     server.use(
       http.post(url('/api/v1/auth/login'), ({ request }) => {
         auth = request.headers.get('Authorization')
-        return HttpResponse.json({})
+        return HttpResponse.json(tokenResponse(1))
       }),
     )
     await apiFetch('/api/v1/auth/login', { method: 'POST', body: {}, auth: false })
@@ -71,7 +80,7 @@ describe('apiFetch 요청 헤더', () => {
       http.post(url('/api/v1/interviews/sessions'), async ({ request }) => {
         contentType = request.headers.get('Content-Type')
         body = await request.json()
-        return HttpResponse.json({}, { status: 201 })
+        return HttpResponse.json(sessionResponse, { status: 201 })
       }),
     )
     await apiFetch('/api/v1/interviews/sessions', { method: 'POST', body: { occupation: 'ICT', experience: 'NEW' } })
@@ -159,7 +168,7 @@ describe('apiFetch 401 토큰 갱신', () => {
       http.get(url('/api/v1/users/me'), ({ request }) => {
         const auth = request.headers.get('Authorization')
         seenAuth.push(auth)
-        return auth === 'Bearer access-2' ? HttpResponse.json({ userId: 1 }) : errorResponse(401, 'INVALID_TOKEN')
+        return auth === 'Bearer access-2' ? HttpResponse.json(meResponse) : errorResponse(401, 'INVALID_TOKEN')
       }),
       http.post(url('/api/v1/auth/refresh'), async ({ request }) => {
         refreshCalls++
@@ -167,7 +176,7 @@ describe('apiFetch 401 토큰 갱신', () => {
         return HttpResponse.json(tokenResponse(2))
       }),
     )
-    await expect(apiFetch('/api/v1/users/me')).resolves.toEqual({ userId: 1 })
+    await expect(apiFetch('/api/v1/users/me')).resolves.toEqual(meResponse)
     expect(refreshCalls).toBe(1)
     expect(refreshBody).toEqual({ refreshToken: 'refresh-1' })
     expect(seenAuth).toEqual(['Bearer access-1', 'Bearer access-2'])
@@ -178,7 +187,7 @@ describe('apiFetch 401 토큰 갱신', () => {
     server.use(
       http.get(url('/api/v1/users/me'), ({ request }) =>
         request.headers.get('Authorization') === 'Bearer access-2'
-          ? HttpResponse.json({})
+          ? HttpResponse.json(meResponse)
           : errorResponse(401, 'INVALID_TOKEN'),
       ),
       http.post(url('/api/v1/auth/refresh'), () => HttpResponse.json(tokenResponse(2))),
@@ -273,7 +282,7 @@ describe('apiFetch 401 토큰 갱신', () => {
       }),
       http.get(url('/api/v1/users/me'), ({ request }) => {
         order.push(`me:${request.headers.get('Authorization')}`)
-        return HttpResponse.json({})
+        return HttpResponse.json(meResponse)
       }),
     )
     await apiFetch('/api/v1/users/me')

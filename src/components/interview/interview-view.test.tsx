@@ -351,8 +351,8 @@ describe('실시간 면접 (/interview/:sessionId)', () => {
               {
                 ...followUp,
                 answerText: null,
-                answerTimeSec: null,
-                analysisStatus: null,
+                answerTimeSec: 0,
+                analysisStatus: 'PENDING',
                 score: null,
                 aiFeedback: null,
               },
