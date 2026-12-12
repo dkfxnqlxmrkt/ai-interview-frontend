@@ -43,6 +43,13 @@ npm run build          # 프로덕션 빌드 (tsc -b && vite build → dist/)
 - 라우트 테스트는 `createMemoryRouter(routes, { initialEntries })`로 렌더링한다. (`src/routes.test.tsx`)
 - dev 서버 포트는 5173 고정(`strictPort`)이다. 이미 쓰고 있으면 실패하므로 띄운 서버는 끝나면 종료한다.
 
+### CI (GitHub Actions)
+
+- `.github/workflows/ci.yml`이 `develop` 대상 PR과 `develop` push마다 위 명령을 돌린다: Node 22, `npm ci` → `lint` → `format:check` → `typecheck` → `test` → `build`. E2E는 돌리지 않는다.
+- 체크 이름(브랜치 보호 required status check)은 **`test`** 다. `develop` 브랜치 보호에 필수로 걸려 있어 실패하면 병합할 수 없다. job 이름을 바꾸면 브랜치 보호의 체크 이름도 함께 바꾼다.
+- 필수 체크 job에는 `paths` 필터를 걸지 않는다(문서만 바뀐 PR에서 체크가 안 돌면 병합이 막힌다).
+- 병합 전 `gh pr checks`로 통과를 확인한다. CI에서만 실패하면 로그(`gh run view <id> --log-failed`)로 원인을 찾아 고친다.
+
 ### E2E (Playwright, 선택)
 
 실제 서버가 필요해 위 필수 검증 명령에는 넣지 않는다. 면접 흐름(인증·대기실·면접 루프)이나 이력·리포트·알림 화면을 바꾸면 돌리고 결과를 PR 본문에 적는다. 자세한 내용은 [e2e/README.md](e2e/README.md).
@@ -158,6 +165,7 @@ docs/                    # docker.md
 - API 계약·인증·SSE에 닿는 변경은 PR 전에 `contract-reviewer` 서브에이전트로 검토하고, 지적을 반영한다. 구현은 작업 세션(워커)이 직접 한다.
 - 화면 변경이면 브라우저(`npm run dev`)에서 확인한 화면·상태(Loading/Empty/Error, 권한 거부 등)를 본문에 적는다. 확인하지 않았으면 "브라우저 미확인"으로 적는다. 화면 변경이 없으면 "해당 없음"으로 적는다.
 - 본문 테스트 항목 형식: `lint·타입 검사·테스트·빌드 통과 (테스트 n passed)`. 돌리지 않았거나 실패한 명령은 그대로 적는다.
+- CI 체크 `test`(GitHub Actions)가 통과해야 `develop`에 병합할 수 있다(브랜치 보호 필수 체크). 실패하면 고쳐서 다시 push한다.
 
 ## Git 워크플로
 
