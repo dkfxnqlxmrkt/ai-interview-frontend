@@ -22,13 +22,34 @@ jobs:
     env:
       # .env.example 기본값과 같은 공개값 (비밀값 아님)
       VITE_API_BASE_URL: http://localhost:8080
+    # 로컬 워크스페이스와 같은 구조(../ai-interview-backend)로 체크아웃한다
+    defaults:
+      run:
+        working-directory: ai-interview-frontend
     steps:
-      - uses: actions/checkout@v4
+      - name: frontend 체크아웃
+        uses: actions/checkout@v4
+        with:
+          path: ai-interview-frontend
+
+      # 계약 테스트(src/test/contracts.test.tsx)는 backend develop의 계약(JSON Schema)으로 목 응답을 검증한다 (AIS-31)
+      - name: backend 체크아웃 (계약 JSON Schema)
+        uses: actions/checkout@v4
+        with:
+          repository: dkfxnqlxmrkt/ai-interview-backend
+          ref: develop
+          path: ai-interview-backend
+          sparse-checkout: src/test/resources/contracts
+
+      # 계약 폴더가 없으면 여기서 실패시킨다 (조용히 건너뛰지 않음)
+      - name: 계약 폴더 확인
+        run: ls ../ai-interview-backend/src/test/resources/contracts/rest/*/*.schema.json
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: ai-interview-frontend/package-lock.json
 
       - name: Install
         run: npm ci
