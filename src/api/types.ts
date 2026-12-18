@@ -108,6 +108,9 @@ export type OAuthConnection = {
   connectedAt: string
 }
 
+/** 성별 (M 남성, F 여성) */
+export type Gender = 'M' | 'F'
+
 /** GET·PATCH /api/v1/users/me 응답 (3-2 문서 1-5) */
 export type UserResponse = {
   userId: number
@@ -116,7 +119,7 @@ export type UserResponse = {
   phoneNumber: string | null
   /** YYYY-MM-DD */
   birthDate: string | null
-  gender: string | null
+  gender: Gender | null
   role: UserRole
   /** 오프셋 없는 LocalDateTime 문자열 */
   createdAt: string
@@ -125,18 +128,19 @@ export type UserResponse = {
 }
 
 /**
- * PATCH /api/v1/users/me 요청. 보낸 항목만 바꾼다 (null·생략은 변경 없음 → 값을 지울 수 없다).
- * 위반 시 400 INVALID_INPUT(fieldErrors), 전화번호 중복 409 DUPLICATE_PHONE_NUMBER
+ * PATCH /api/v1/users/me 요청 (JSON Merge Patch). 바꾸지 않을 항목은 빼고, null을 보내면 삭제한다.
+ * name은 삭제할 수 없다(null이면 400). 위반 시 400 INVALID_INPUT(fieldErrors),
+ * 전화번호를 다른 계정이 쓰는 값으로 바꾸면 409 DUPLICATE_PHONE_NUMBER
  */
 export type UpdateUserRequest = {
   /** 1~100자 */
   name?: string
-  /** 숫자와 - 9~20자 */
-  phoneNumber?: string
-  /** YYYY-MM-DD, 과거 날짜 */
-  birthDate?: string
-  /** 최대 10자 */
-  gender?: string
+  /** 숫자와 - 9~20자, null이면 삭제 */
+  phoneNumber?: string | null
+  /** YYYY-MM-DD, 과거 날짜, null이면 삭제 */
+  birthDate?: string | null
+  /** null이면 삭제 */
+  gender?: Gender | null
 }
 
 // ---------------------------------------------------------------------------

@@ -254,14 +254,8 @@ function ProfileForm({
     }
   }
 
-  // 이미 성별 값이 있으면 "선택 안 함"으로 지울 수 없다. 선택지에 없는 값은 그대로 보여 준다
-  const genderOptions = [
-    ...(user.gender === null ? [{ value: '', label: '선택 안 함' }] : []),
-    ...GENDER_OPTIONS,
-    ...(user.gender !== null && !GENDER_OPTIONS.some((o) => o.value === user.gender)
-      ? [{ value: user.gender, label: user.gender }]
-      : []),
-  ]
+  // "선택 안 함"을 고르면 등록된 성별을 지운다
+  const genderOptions = [{ value: '', label: '선택 안 함' }, ...GENDER_OPTIONS]
 
   return (
     <form className="flex flex-col gap-4" onSubmit={(e) => void handleSubmit(e)} noValidate aria-label="프로필 수정">
@@ -338,9 +332,7 @@ function ProfileForm({
           )}
         </FormField>
       </div>
-      <p className="text-xs text-muted-foreground">
-        한 번 등록한 전화번호·생년월일·성별은 다른 값으로 바꿀 수 있지만 지울 수는 없습니다.
-      </p>
+      <p className="text-xs text-muted-foreground">전화번호·생년월일·성별은 비워 두고 저장하면 지워집니다.</p>
       <div className="flex justify-end gap-2">
         <Button type="button" variant="ghost" onClick={onCancel} disabled={saving}>
           취소

@@ -135,7 +135,7 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 | `GET /oauth2/authorization/google` | Public | 브라우저 이동 (XHR 아님) | 프론트 `/oauth2/callback?code=...` 리다이렉트 |
 | `POST /api/v1/auth/oauth2/token` | Public | `{code}` | `200` 토큰 응답. 코드 1회용 |
 | `GET /api/v1/users/me` | `ROLE_USER` | | `200` 프로필 (2-2) |
-| `PATCH /api/v1/users/me` | `ROLE_USER` | `{name?, phoneNumber?, birthDate?, gender?}` 보낸 항목만 변경 | `200` 프로필 (2-2) |
+| `PATCH /api/v1/users/me` | `ROLE_USER` | `{name?, phoneNumber?, birthDate?, gender?}` JSON Merge Patch (생략 = 변경 없음, `null` = 삭제) | `200` 프로필 (2-2) |
 
 ### 2-1. Google 로그인 흐름 (3-2 문서 1-2, 2-3 문서 2-1)
 
@@ -165,10 +165,10 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 }
 ```
 
-- `phoneNumber`·`birthDate`(`YYYY-MM-DD`)·`gender`(최대 10자): nullable
+- `phoneNumber`·`birthDate`(`YYYY-MM-DD`)·`gender`(`M` | `F`): nullable (입력하지 않았거나 삭제했으면 `null`)
 - `role`: `ROLE_USER` | `ROLE_ADMIN`
-- `PATCH` 검증: `name` 1~100자, `phoneNumber` 숫자와 `-` 9~20자, `birthDate` 과거 날짜 → 위반 시 `400 INVALID_INPUT`, 전화번호 중복 `409 DUPLICATE_PHONE_NUMBER`
-- `PATCH`는 보낸 항목만 변경한다. `null`·생략은 "변경 없음"이라 **등록된 값을 지울 수 없다** (빈 문자열은 검증 위반). `GET`·`PATCH` 응답 형식은 같다.
+- `PATCH` 검증: `name` 1~100자, `phoneNumber` 숫자와 `-` 9~20자, `birthDate` 과거 날짜, `gender` `M`·`F` → 위반 시 `400 INVALID_INPUT`(예: `{"field":"gender","message":"M 또는 F여야 합니다."}`), 전화번호를 바꿀 때 중복이면 `409 DUPLICATE_PHONE_NUMBER`
+- `PATCH`는 JSON Merge Patch다(3-2 v17). 바꾸지 않을 항목은 요청에서 빼고, `phoneNumber`·`birthDate`·`gender`에 `null`을 보내면 삭제한다. `name`은 `null`이면 `400 INVALID_INPUT`. 빈 문자열은 검증 위반. `GET`·`PATCH` 응답 형식은 같다.
 - `oauthConnections`: 소셜 연동 목록. `provider`는 제공자 이름(`GOOGLE` 등), `connectedAt`은 오프셋 없는 LocalDateTime(소수 초 포함 가능). 연동일 오름차순, 없으면 항상 `[]`(null 아님). 소셜 식별자는 내려주지 않는다. 연동 추가·해제 API 없음(표시만)
 
 ### 2-3. 계정 잠금 (3-2 문서 1-4)
