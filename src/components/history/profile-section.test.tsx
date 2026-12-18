@@ -126,12 +126,49 @@ describe('마이페이지 내 프로필 (/history)', () => {
     expect(birth).toHaveAccessibleDescription('생년월일은 오늘 이전 날짜여야 합니다.')
     expect(phone).toHaveAttribute('aria-invalid', 'true')
     expect(patched).toBe(false)
+  })
 
-    // 등록된 전화번호는 지울 수 없다 (PATCH null은 변경 없음)
-    await user.clear(phone)
+  it('등록된 전화번호·생년월일·성별을 비우고 저장하면 null로 보내 지우고 미입력으로 보여준다', async () => {
+    const user = userEvent.setup()
+    let patchBody: UpdateUserRequest | null = null
+    server.use(
+      http.patch(url(ME_PATH), async ({ request }) => {
+        patchBody = (await request.json()) as UpdateUserRequest
+        return HttpResponse.json({ ...meResponse, ...patchBody })
+      }),
+    )
+    renderHistory()
+    const profile = await findProfile()
+    await user.click(await profile.findByRole('button', { name: '수정' }))
+
+    await user.clear(profile.getByLabelText('전화번호'))
+    await user.clear(profile.getByLabelText('생년월일'))
+    await user.selectOptions(profile.getByLabelText('성별'), '선택 안 함')
     await user.click(profile.getByRole('button', { name: '저장' }))
-    expect(phone).toHaveAccessibleDescription('이미 등록한 값은 지울 수 없습니다. 바꿀 값을 입력해 주세요.')
-    expect(patched).toBe(false)
+
+    const dl = await profile.findByLabelText('프로필 정보')
+    expect(patchBody).toEqual({ phoneNumber: null, birthDate: null, gender: null })
+    expect(within(dl).getAllByText('미입력')).toHaveLength(3)
+  })
+
+  it('비어 있던 항목을 비운 채로 두면 보내지 않는다', async () => {
+    const user = userEvent.setup()
+    serveMe({ ...meResponse, phoneNumber: null, birthDate: null, gender: null })
+    let patchBody: UpdateUserRequest | null = null
+    server.use(
+      http.patch(url(ME_PATH), async ({ request }) => {
+        patchBody = (await request.json()) as UpdateUserRequest
+        return HttpResponse.json({ ...meResponse, phoneNumber: null, birthDate: null, gender: null, ...patchBody })
+      }),
+    )
+    renderHistory()
+    const profile = await findProfile()
+    await user.click(await profile.findByRole('button', { name: '수정' }))
+    await user.type(profile.getByLabelText('이름'), '2')
+    await user.click(profile.getByRole('button', { name: '저장' }))
+
+    await profile.findByLabelText('프로필 정보')
+    expect(patchBody).toEqual({ name: '홍길동2' })
   })
 
   it('서버 INVALID_INPUT의 fieldErrors를 해당 필드에 보여준다', async () => {

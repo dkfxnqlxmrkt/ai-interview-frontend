@@ -1,4 +1,4 @@
-// 시나리오 5: 마이페이지(/history) 내 프로필 조회·수정과 소셜 연동 표시 (AIS-60).
+// 시나리오 5: 마이페이지(/history) 내 프로필 조회·수정과 소셜 연동 표시 (AIS-60, 값 삭제 AIS-66).
 // LLM 결과와 무관해 태그 없이 모든 모드에서 돈다.
 // - 일반 가입 계정이라 소셜 연동은 "없음"으로 보인다. Google 연동 표시는 실제 OAuth를 돌릴 수 없어 단위 테스트
 //   (src/components/history/profile-section.test.tsx)로 검증한다.
@@ -73,6 +73,42 @@ test.describe('마이페이지 내 프로필', () => {
 
     const saved = await getMeApi(request, tokens.accessToken)
     expect(saved).toMatchObject({ name, phoneNumber: phone, birthDate: '1995-07-21', gender: 'F' })
+  })
+
+  test('등록한 전화번호·생년월일·성별을 지우고 저장하면 새로고침 뒤에도 미입력으로 보인다', async ({
+    authedPage: page,
+    request,
+    tokens,
+  }) => {
+    const registered = await request.patch(`${API_BASE_URL}${ME_PATH}`, {
+      headers: { Authorization: `Bearer ${tokens.accessToken}` },
+      data: { phoneNumber: randomPhone(), birthDate: '1995-07-21', gender: 'M' },
+    })
+    expect(registered.status()).toBe(200)
+
+    await page.goto('/history')
+    const profile = page.getByRole('region', { name: '내 프로필' })
+    const details = profile.getByLabel('프로필 정보')
+    await expect(details).toContainText('남성')
+
+    await profile.getByRole('button', { name: '수정' }).click()
+    await profile.getByLabel('전화번호').fill('')
+    await profile.getByLabel('생년월일').fill('')
+    await profile.getByLabel('성별').selectOption({ label: '선택 안 함' })
+
+    const patch = page.waitForResponse((r) => r.request().method() === 'PATCH' && new URL(r.url()).pathname === ME_PATH)
+    await profile.getByRole('button', { name: '저장' }).click()
+    const response = await patch
+    expect(response.status()).toBe(200)
+    expect(response.request().postDataJSON()).toEqual({ phoneNumber: null, birthDate: null, gender: null })
+
+    await page.reload()
+    await expect(details.getByText('미입력')).toHaveCount(3)
+    expect(await getMeApi(request, tokens.accessToken)).toMatchObject({
+      phoneNumber: null,
+      birthDate: null,
+      gender: null,
+    })
   })
 
   test('다른 계정이 쓰는 전화번호로 바꾸면 전화번호 필드에 중복 오류가 보이고 값은 바뀌지 않는다', async ({
