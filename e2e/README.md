@@ -15,6 +15,18 @@
 - real-stt는 설치된 Google Chrome(`channel: 'chrome'`)을 쓴다.
 - 주소를 바꾸려면 `E2E_BASE_URL`(frontend), `E2E_API_BASE_URL`(backend), `E2E_WORKER_BASE_URL`(AI Worker) 환경변수.
 
+### k3d 대상 실행
+
+gitops `local-fake`·`local-outage` 오버레이를 배포한 k3d를 대상으로 돌릴 때는 주소를 아래처럼 준다(AIS-72). 배포 절차는 [ai-interview-gitops/docs/deploy.md](../../ai-interview-gitops/docs/deploy.md).
+
+```bash
+kubectl -n app port-forward svc/worker 18000:8000   # worker는 Ingress에 없다. 다른 터미널에서 띄워 둔다
+E2E_BASE_URL=http://app.localhost:8081 E2E_API_BASE_URL=http://api.localhost:8081 E2E_WORKER_BASE_URL=http://127.0.0.1:18000 npm run test:e2e
+```
+
+- outage 모드는 gitops `k8s/overlays/local-outage`를 적용한 상태에서 같은 환경변수로 `npm run test:e2e:outage`를 돌린다.
+- 프론트 주소는 localhost 계열(`*.localhost`)이어야 한다. 아니면 http에서 `getUserMedia`가 막혀 시나리오 1~3이 실패한다.
+
 ## LLM 모드
 
 AI Worker의 LLM 설정에 따라 E2E를 나눈다(AIS-59). 로컬 CPU Ollama는 꼬리 질문 제한(11초)·리포트 예산(480초)을 넘기므로, 시간 제한을 늘리지 않고 흐름은 fake로, 실패 경로는 outage로 검증한다. worker 쪽 설명은 [ai-interview-worker/docs/e2e-llm-modes.md](../../ai-interview-worker/docs/e2e-llm-modes.md).
