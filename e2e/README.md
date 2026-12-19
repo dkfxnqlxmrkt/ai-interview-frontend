@@ -27,6 +27,22 @@ E2E_BASE_URL=http://app.localhost:8081 E2E_API_BASE_URL=http://api.localhost:808
 - outage 모드는 gitops `k8s/overlays/local-outage`를 적용한 상태에서 같은 환경변수로 `npm run test:e2e:outage`를 돌린다.
 - 프론트 주소는 localhost 계열(`*.localhost`)이어야 한다. 아니면 http에서 `getUserMedia`가 막혀 시나리오 1~3이 실패한다.
 
+### 컨테이너로 실행
+
+E2E 이미지(`Dockerfile.e2e`, 빌드는 [docs/docker.md](../docs/docker.md) "E2E 이미지")는 위 명령 대신 쓸 수 있다. 기본 명령은 `npm run test:e2e`이고 주소와 모드는 같은 환경변수로 준다. 테스트가 실패하거나 주소가 틀리면 종료 코드가 0이 아니다. 이미지에 Vite가 없어 dev 서버는 뜨지 않는다.
+
+```bash
+kubectl -n app port-forward svc/worker 18000:8000   # 다른 터미널
+docker run --rm --network host \
+  --add-host app.localhost:127.0.0.1 --add-host api.localhost:127.0.0.1 \
+  -e E2E_BASE_URL=http://app.localhost:8081 -e E2E_API_BASE_URL=http://api.localhost:8081 \
+  -e E2E_WORKER_BASE_URL=http://127.0.0.1:18000 \
+  ghcr.io/dkfxnqlxmrkt/ai-interview-frontend-e2e:develop
+```
+
+- uid 1000(`node`)으로 실행한다. 결과는 `/app/playwright-report`, `/app/test-results`에, 브라우저 프로필·캐시 같은 임시 파일은 `/tmp`에 쓴다.
+- 읽기 전용 루트 파일시스템에서는 Playwright가 `/app/test-results`를 지우지 못해 실패한다. `/tmp`만 쓰기 가능하게 하고 결과도 그쪽으로 돌린다: 환경변수 `PLAYWRIGHT_HTML_OUTPUT_DIR=/tmp/playwright-report`, 명령 `npm run test:e2e -- --output /tmp/test-results`.
+
 ## LLM 모드
 
 AI Worker의 LLM 설정에 따라 E2E를 나눈다(AIS-59). 로컬 CPU Ollama는 꼬리 질문 제한(11초)·리포트 예산(480초)을 넘기므로, 시간 제한을 늘리지 않고 흐름은 fake로, 실패 경로는 outage로 검증한다. worker 쪽 설명은 [ai-interview-worker/docs/e2e-llm-modes.md](../../ai-interview-worker/docs/e2e-llm-modes.md).
