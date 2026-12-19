@@ -57,6 +57,7 @@ AI Worker의 LLM 설정에 따라 E2E를 나눈다(AIS-59). 로컬 CPU Ollama는
 - 시작 점검: `e2e/global-setup.ts`가 테스트 전에 worker `GET /health/llm`을 호출해 기대값과 다르거나 응답이 없으면 바로 실패한다. 메시지에 기대 모드·실제 응답·worker 기동 명령이 나온다.
 - 모드 전용 시나리오는 태그(`{ tag: '@fake' }`)를 달고, `playwright.config.ts`가 다른 모드 태그를 `grepInvert`로 뺀다. 태그 없는 시나리오는 모든 모드에서 돈다.
 - 대기 한도(테스트 timeout, 질문 생성 대기)는 모드별로 `e2e/support/llm-mode.ts`의 `MODE_LIMITS`에 있다. 앱·worker의 시간 제한·예산 값은 바꾸지 않는다.
+- 클릭·입력은 모든 모드에서 15초 안에 요소를 찾지 못하면 실패한다(`playwright.config.ts`의 `actionTimeout`). `waitForResponse`·`waitForRequest`·API 요청의 기본 제한도 15초가 되므로, LLM 응답을 기다리는 곳에는 `QUESTION_TIMEOUT_MS`처럼 `timeout`을 따로 준다. `waitForURL`에는 적용되지 않는다.
 
 | 모드 | 동작 | 소요 (실측 2026-12-11) |
 | --- | --- | --- |
