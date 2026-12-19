@@ -8,7 +8,8 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # develop push는 취소하지 않는다. 다음 병합이 앞 커밋의 이미지 push를 끊지 않게 한다
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -96,12 +97,14 @@ jobs:
 
       # API 주소는 실행 때 API_BASE_URL로 넣으므로 VITE_API_BASE_URL 빌드 인자를 주지 않는다 (docs/docker.md)
       # revision 라벨이 있어야 내용이 같은 커밋도 digest가 달라져 추적된다
+      # provenance를 끄면 태그가 이미지 매니페스트 하나를 바로 가리킨다(attestation 인덱스 없음)
       - name: 이미지 빌드·push
         uses: docker/build-push-action@v7
         with:
           context: .
           platforms: linux/amd64
           push: true
+          provenance: false
           tags: |
             ${{ env.IMAGE }}:develop-${{ github.sha }}
             ${{ env.IMAGE }}:develop

@@ -1,6 +1,6 @@
 # 컨테이너 이미지 빌드·실행
 
-`Dockerfile`(레포 루트)로 React(Vite) SPA 이미지를 만든다(AIS-45). k3s 배포(AIS-27)·CI 이미지 빌드(AIS-29)가 이 이미지를 쓴다.
+`Dockerfile`(레포 루트)로 React(Vite) SPA 이미지를 만든다(AIS-45). k3s 배포(AIS-27)와 CI 이미지 빌드(`develop` 이미지 AIS-73, 운영 이미지 AIS-29)가 이 `Dockerfile`을 쓴다.
 
 ## 구성
 
@@ -92,6 +92,24 @@ docker compose --profile app --profile web stop frontend   # frontend만 중지 
 - worker LLM 모드를 `E2E_LLM_MODE`에 맞춘다. compose의 worker는 `LLM_PROVIDER`를 셸 변수 → infra `.env` → `ollama` 순서로 정하므로, 기본 fake 모드는 `LLM_PROVIDER=fake docker compose --profile web up -d --build`로 띄운다. 시작 점검(`e2e/global-setup.ts`)이 worker `/health/llm`을 확인해 다르면 바로 실패한다.
 - compose의 worker는 `OLLAMA_BASE_URL`을 `http://host.docker.internal:11434`로 고정하므로, outage 모드(`OLLAMA_BASE_URL=http://127.0.0.1:1`)는 compose 그대로는 만들 수 없다. outage 모드는 compose worker를 멈추고(`stop worker`, 8000 포트를 비운다) [e2e/README.md](../e2e/README.md)대로 worker를 호스트에서 띄운다.
 - 컨테이너에는 테스트 대상 소스가 빌드 시점에 들어가므로, 바꾼 코드를 E2E로 확인하려면 먼저 `--build`로 이미지를 다시 만든다.
+
+## CI 이미지와 로컬 k3d 자동 배포
+
+`develop`에 병합하면 사람 손 없이 로컬 k3d까지 배포된다(AIS-73). 운영 이미지·배포는 AIS-29에서 다룬다.
+
+1. `develop` push → `.github/workflows/ci.yml`의 `test` job이 통과하면 `image` job이 linux/amd64 이미지를 만든다. PR에서는 `image` job이 돌지 않는다.
+2. GHCR `ghcr.io/dkfxnqlxmrkt/ai-interview-frontend`에 같은 이미지를 태그 2개로 올린다.
+
+   | 태그 | 용도 |
+   | --- | --- |
+   | `develop` | 최신 `develop`. 자동 배포가 이 태그를 본다 |
+   | `develop-<git sha>` | 커밋 추적용(전체 sha) |
+
+3. 로컬 k3d의 ArgoCD Image Updater가 `develop` 태그의 digest가 바뀐 것을 보고 새 이미지를 배포한다. 이미지의 `org.opencontainers.image.revision` 라벨(커밋 sha) 덕분에 앱 코드가 같아도 커밋마다 digest가 달라진다.
+
+- 공개 패키지라 로그인 없이 받을 수 있다: `docker pull ghcr.io/dkfxnqlxmrkt/ai-interview-frontend:develop`
+- API 주소는 이미지에 없다. 배포하는 쪽이 `API_BASE_URL`로 넣는다(위 "런타임 설정").
+- 클러스터 설치, 배포 확인, 되돌리기, 병합 전 시험 절차는 `ai-interview-gitops`의 `docs/deploy.md`를 본다.
 
 ## 측정값 (2026-12-12, Docker 29.10)
 
