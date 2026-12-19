@@ -22,7 +22,7 @@
     },
     {
       "title": "빌드·의존성",
-      "pattern": "^(package\\.json|package-lock\\.json|tsconfig[^/]*\\.json|eslint\\.config\\.js|\\.prettierrc\\.json|index\\.html|Dockerfile|Jenkinsfile|nginx[^/]*\\.conf|\\.dockerignore)$|^docker/"
+      "pattern": "^(package\\.json|package-lock\\.json|tsconfig[^/]*\\.json|eslint\\.config\\.js|\\.prettierrc\\.json|index\\.html|Dockerfile(\\.e2e)?|Jenkinsfile|nginx[^/]*\\.conf|\\.dockerignore)$|^docker/"
     },
     {
       "title": "shadcn/ui 원본 컴포넌트 수정 (꼭 필요한지 확인)",
