@@ -1,11 +1,19 @@
 import '@testing-library/jest-dom/vitest'
-import { cleanup } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
+import { createElement } from 'react'
+import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterAll, afterEach, beforeAll, vi } from 'vitest'
 import { clearTokens } from '@/auth/token-store'
-import { mockedResponseViolation } from '@/test/contracts'
+import { routes } from '@/routes'
+import { mockedResponseViolation, restSchema, restSchemaFiles } from '@/test/contracts'
 import { installAudioContext, installMediaElementStubs, uninstallMediaDevices } from '@/test/media'
 import { server } from '@/test/server'
 import { uninstallSpeechRecognition } from '@/test/speech'
+// lazy 라우트 화면을 미리 불러온다 (아래 첫 렌더링 준비 참고)
+import '@/pages/history-page'
+import '@/pages/interview-page'
+import '@/pages/report-page'
+import '@/pages/setup-page'
 
 // 백엔드는 호출하지 않는다. 핸들러가 없는 요청은 기록해 테스트 끝에 실패시킨다.
 const unhandled: string[] = []
@@ -22,6 +30,12 @@ beforeAll(() => {
   })
   installAudioContext()
   installMediaElementStubs()
+  // 첫 렌더링 준비 (AIS-75): 화면 모듈 로딩·스키마 컴파일·React와 jsdom 초기화는 파일마다 처음 한 번 든다.
+  // 테스트 안에서 하면 부하가 있을 때 첫 테스트의 findBy·waitFor 대기(1초)를 다 쓰므로 여기서 끝낸다
+  restSchemaFiles().forEach(restSchema)
+  render(createElement(RouterProvider, { router: createMemoryRouter(routes, { initialEntries: ['/login'] }) }))
+  screen.getAllByRole('heading')
+  cleanup()
 })
 
 afterEach(async () => {
