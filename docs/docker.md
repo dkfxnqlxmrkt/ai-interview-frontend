@@ -93,12 +93,28 @@ docker compose --profile app --profile web stop frontend   # frontend만 중지 
 - compose의 worker는 `OLLAMA_BASE_URL`을 `http://host.docker.internal:11434`로 고정하므로, outage 모드(`OLLAMA_BASE_URL=http://127.0.0.1:1`)는 compose 그대로는 만들 수 없다. outage 모드는 compose worker를 멈추고(`stop worker`, 8000 포트를 비운다) [e2e/README.md](../e2e/README.md)대로 worker를 호스트에서 띄운다.
 - 컨테이너에는 테스트 대상 소스가 빌드 시점에 들어가므로, 바꾼 코드를 E2E로 확인하려면 먼저 `--build`로 이미지를 다시 만든다.
 
+## E2E 이미지
+
+`Dockerfile.e2e`로 Playwright E2E 실행 이미지를 만든다(AIS-74). 로컬 k3d에서 배포 후 E2E Job이 쓴다. 앱 이미지와는 따로다.
+
+```bash
+docker build -f Dockerfile.e2e -t ai-interview-frontend-e2e:local .
+```
+
+실행 방법은 [e2e/README.md](../e2e/README.md) "컨테이너로 실행".
+
+- `node:22-bookworm-slim`에 Playwright 패키지, Chromium headless shell, `e2e/`, `src/lib/`만 넣는다. 앱 의존성과 Vite는 없다.
+- Playwright 버전은 `package-lock.json`에서, 브라우저 버전은 설치된 Playwright에서 정해진다. `Dockerfile.e2e`에는 버전을 적지 않는다.
+- 시스템 라이브러리는 headless shell이 쓰는 것만 직접 적었다. Playwright를 올려 필요한 라이브러리가 늘면 빌드 중 브라우저 실행 확인에서 실패하므로 목록에 추가한다.
+- `e2e/`가 `src/lib/` 밖의 앱 코드나 새 npm 패키지를 import하면 `Dockerfile.e2e`에도 추가한다.
+- 테스트 코드만 바뀌면 위쪽 작은 레이어만 다시 받는다.
+
 ## CI 이미지와 로컬 k3d 자동 배포
 
 `develop`에 병합하면 사람 손 없이 로컬 k3d까지 배포된다(AIS-73). 운영 이미지·배포는 AIS-29에서 다룬다.
 
 1. `develop` push → `.github/workflows/ci.yml`의 `test` job이 통과하면 `image` job이 linux/amd64 이미지를 만든다. PR에서는 `image` job이 돌지 않는다.
-2. GHCR `ghcr.io/dkfxnqlxmrkt/ai-interview-frontend`에 같은 이미지를 태그 2개로 올린다.
+2. GHCR에 E2E 이미지 `ghcr.io/dkfxnqlxmrkt/ai-interview-frontend-e2e`, 앱 이미지 `ghcr.io/dkfxnqlxmrkt/ai-interview-frontend` 순서로 올린다. 앱 이미지가 배포될 때 같은 커밋의 E2E 이미지가 이미 있어야 하므로 순서를 바꾸지 않는다. 태그는 둘 다 2개다.
 
    | 태그 | 용도 |
    | --- | --- |
