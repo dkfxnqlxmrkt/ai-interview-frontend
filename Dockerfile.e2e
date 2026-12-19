@@ -1,0 +1,37 @@
+# syntax=docker/dockerfile:1
+# Playwright E2E 실행 이미지 (AIS-74). 앱 이미지는 Dockerfile. 빌드·실행 방법은 docs/docker.md
+# 레이어는 덜 바뀌는 것부터 쌓는다: OS 라이브러리 → Playwright(lockfile 버전) → 브라우저 → 테스트 코드
+
+FROM node:22-bookworm-slim AS deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund
+# 테스트 실행에는 Playwright만 필요하다. 빠진 의존성이 생기면 아래 브라우저 설치·실행 확인에서 빌드가 실패한다
+RUN mkdir -p /out/node_modules/.bin \
+  && cp -a node_modules/@playwright node_modules/playwright node_modules/playwright-core /out/node_modules/ \
+  && cp -a node_modules/.bin/playwright /out/node_modules/.bin/
+
+FROM node:22-bookworm-slim
+# chrome-headless-shell이 링크하는 라이브러리만 넣는다. `playwright install-deps`는 xvfb·다국어 글꼴까지 약 100MB를 받는다
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends \
+    fonts-liberation libasound2 libatk-bridge2.0-0 libatk1.0-0 libatspi2.0-0 libdbus-1-3 libfontconfig1 libgbm1 \
+    libglib2.0-0 libnspr4 libnss3 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 \
+  && rm -rf /var/lib/apt/lists/* /var/cache/apt/* /var/log/apt /var/log/dpkg.log
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+    NPM_CONFIG_CACHE=/tmp/.npm \
+    NPM_CONFIG_LOGS_MAX=0 \
+    NPM_CONFIG_UPDATE_NOTIFIER=false
+WORKDIR /app
+COPY --from=deps /out/node_modules ./node_modules
+# 브라우저 버전은 설치된 Playwright가 정한다. 바로 실행해 빠진 라이브러리가 있으면 빌드를 실패시킨다
+RUN node_modules/.bin/playwright install --only-shell chromium \
+  && node -e "require('@playwright/test').chromium.launch().then((b) => b.close())" \
+  && rm -rf /tmp/*
+# Playwright가 시작할 때 결과 폴더(playwright-report, test-results)를 지우고 다시 만든다. 폴더만 node 소유이고 안의 파일은 root 소유다
+RUN chown node:node /app
+COPY package.json playwright.config.ts ./
+COPY src/lib ./src/lib
+COPY e2e ./e2e
+USER node
+CMD ["npm", "run", "test:e2e"]

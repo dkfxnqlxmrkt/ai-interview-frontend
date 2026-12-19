@@ -17,5 +17,5 @@ playwright-report
 test-results
 e2e/real-stt/fixtures
 *.md
-Dockerfile
+Dockerfile*
 .dockerignore
