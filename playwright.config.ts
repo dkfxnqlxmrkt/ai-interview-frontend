@@ -36,6 +36,9 @@ export default defineConfig({
     baseURL: BASE_URL,
     permissions: ['camera', 'microphone'],
     locale: 'ko-KR',
+    // 없는 요소를 클릭·입력할 때 테스트 timeout까지 기다리지 않고 빨리 실패한다 (expect.timeout과 같은 값).
+    // waitForResponse·waitForRequest·API 요청의 기본값도 된다. LLM 응답을 기다리는 곳은 timeout을 따로 준다
+    actionTimeout: 15_000,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'off',
