@@ -39,6 +39,8 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     css: false,
+    // 기본값은 코어 수에 비례해, 개발 PC에 부하가 있으면 CPU를 다퉈 테스트가 대기 시간을 넘긴다 (AIS-75)
+    maxWorkers: 3,
     // Playwright E2E(e2e/)는 vitest가 아닌 npm run test:e2e로 실행한다
     include: ['src/**/*.test.{ts,tsx}'],
   },
