@@ -6,7 +6,7 @@ import { loadSessionHandoff, saveSessionHandoff } from '@/api/session-handoff'
 import type { CreateSessionResponse, Question, SubmitAnswerRequest } from '@/api/types'
 import { routes } from '@/routes'
 import { ANSWER_TIME_LIMIT_SEC, SILENCE_TIMEOUT_SEC } from '@/lib/interview-config'
-import { createFakeStream, deferred, installMediaDevices } from '@/test/media'
+import { createFakeStream, deferred, domError, endTrack, installMediaDevices } from '@/test/media'
 import {
   errorResponse,
   http,
@@ -221,7 +221,7 @@ describe('실시간 면접 (/interview/:sessionId)', () => {
       await findFirstQuestion()
       act(() => latestRecognition().emitResult([{ transcript: '말한 내용', isFinal: true }]))
       act(() => latestRecognition().emitError('not-allowed'))
-      expect(await screen.findByText(/권한이 차단되어 텍스트 직접 입력 모드로 전환/)).toBeInTheDocument()
+      expect(await screen.findByText(/권한이 차단되었습니다\. 텍스트 직접 입력 모드로 전환/)).toBeInTheDocument()
       expect(screen.getByLabelText('답변 직접 입력')).toHaveValue('말한 내용')
       const before = remainingSec()
       await advance(5000)
@@ -264,25 +264,28 @@ describe('실시간 면접 (/interview/:sessionId)', () => {
     const setupUser = () => userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
 
     it.each([
-      ['not-allowed', /권한이 차단되어/],
-      ['audio-capture', /마이크를 사용할 수 없어/],
-      ['language-not-supported', /음성 인식을 계속할 수 없어/],
-    ])('%s이면 음성 화면을 유지하고 원인과 다시 시도 버튼을 보여준다', async (error, message) => {
-      renderInterview()
-      await findFirstQuestion()
-      act(() => latestRecognition().emitError(error))
-      expect(screen.getByText(message)).not.toHaveTextContent('텍스트')
-      expect(screen.getByRole('button', { name: '음성 인식 다시 시도' })).toBeInTheDocument()
-      expect(screen.getByTestId('transcript')).toBeInTheDocument()
-      expect(screen.queryByLabelText('답변 직접 입력')).not.toBeInTheDocument()
-    })
+      ['not-allowed', /권한이 차단되었습니다/],
+      ['audio-capture', /마이크를 사용할 수 없습니다/],
+      ['language-not-supported', /음성 인식을 계속할 수 없습니다/],
+    ])(
+      '%s이면 음성 화면을 유지하고 원인과 다시 연결 버튼, 시간이 계속 흐른다는 안내를 보여준다',
+      async (error, message) => {
+        renderInterview()
+        await findFirstQuestion()
+        act(() => latestRecognition().emitError(error))
+        expect(screen.getByText(message)).not.toHaveTextContent('텍스트')
+        expect(screen.getByText('답변 시간은 멈추지 않고 계속 흐릅니다.')).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: '다시 연결' })).toBeInTheDocument()
+        expect(screen.getByTestId('transcript')).toBeInTheDocument()
+        expect(screen.queryByLabelText('답변 직접 입력')).not.toBeInTheDocument()
+      },
+    )
 
-    it('타이머와 자동 제출을 멈추고, 다시 시도해 인식이 시작되면 남은 시간과 인식한 내용을 이어 간다', async () => {
+    it('시간은 흐르고 무음 자동 제출만 멈추며, 다시 연결해 인식이 시작되면 인식한 내용을 이어 간다', async () => {
       const { calls, answers } = mockLoop()
       const user = setupUser()
       renderInterview()
       await findFirstQuestion()
-      await advance(3000)
       const blocked = latestRecognition()
       act(() => blocked.emitResult([{ transcript: '확정된 말', isFinal: true }]))
       act(() => blocked.emitResult([{ transcript: '확정 전 말', isFinal: false }]))
@@ -291,28 +294,38 @@ describe('실시간 면접 (/interview/:sessionId)', () => {
         blocked.emitEnd()
       })
       const left = remainingSec()
-      await advance(ANSWER_TIME_LIMIT_SEC * 2 * 1000)
-      expect(remainingSec()).toBe(left)
+      await advance((SILENCE_TIMEOUT_SEC + 2) * 1000)
+      expect(remainingSec()).toBeLessThanOrEqual(left - SILENCE_TIMEOUT_SEC - 2)
       expect(calls).toEqual([])
       expect(screen.getByTestId('transcript')).toHaveTextContent('확정된 말 확정 전 말')
 
-      // 권한 팝업이 떠 있는 동안(start 했지만 onstart 전)에는 아직 멈춰 있다
+      // 권한 팝업이 떠 있는 동안(start 했지만 onstart 전)에도 시간은 흐르고 무음 자동 제출은 멈춰 있다
       FakeSpeechRecognition.holdStart = true
-      await user.click(screen.getByRole('button', { name: '음성 인식 다시 시도' }))
+      await user.click(screen.getByRole('button', { name: '다시 연결' }))
       const resumed = latestRecognition()
       expect(resumed).not.toBe(blocked)
-      await advance(5000)
-      expect(remainingSec()).toBe(left)
+      const waiting = remainingSec()
+      await advance((SILENCE_TIMEOUT_SEC + 2) * 1000)
+      expect(remainingSec()).toBeLessThanOrEqual(waiting - SILENCE_TIMEOUT_SEC - 2)
+      expect(calls).toEqual([])
 
       act(() => resumed.onstart?.())
-      await advance(2000)
-      expect(remainingSec()).toBeLessThan(left)
-      expect(remainingSec()).toBeGreaterThanOrEqual(left - 3)
       act(() => resumed.emitResult([{ transcript: '이어서 한 말', isFinal: true }]))
       expect(screen.getByTestId('transcript')).toHaveTextContent('확정된 말 확정 전 말 이어서 한 말')
       await advance(SILENCE_TIMEOUT_SEC * 1000)
       await screen.findByText('그때 병목은 무엇이었나요?')
       expect(answers[0]).toMatchObject({ answerText: '확정된 말 확정 전 말 이어서 한 말' })
+    })
+
+    it('막힌 채로 제한 시간이 끝나면 인식한 내용을 자동 제출한다', async () => {
+      const { answers } = mockLoop()
+      renderInterview()
+      await findFirstQuestion()
+      act(() => latestRecognition().emitResult([{ transcript: '말한 내용', isFinal: true }]))
+      act(() => latestRecognition().emitError('not-allowed'))
+      await advance(ANSWER_TIME_LIMIT_SEC * 1000)
+      await screen.findByText('그때 병목은 무엇이었나요?')
+      expect(answers).toEqual([{ qaLogId: 100, answerText: '말한 내용', answerTimeSec: ANSWER_TIME_LIMIT_SEC }])
     })
 
     it('막힌 동안에도 인식한 내용을 제출할 수 있고, 다음 문항에서 비어 있으면 확인창을 띄운다', async () => {
@@ -326,8 +339,6 @@ describe('실시간 면접 (/interview/:sessionId)', () => {
       await screen.findByText('그때 병목은 무엇이었나요?')
       expect(answers[0]).toMatchObject({ answerText: '말한 내용' })
 
-      await advance(5000)
-      expect(remainingSec()).toBe(ANSWER_TIME_LIMIT_SEC)
       await user.click(screen.getByRole('button', { name: /답변 제출 후 다음 질문/ }))
       expect(screen.getByRole('alertdialog', { name: '답변 없이 넘어갈까요?' })).toBeInTheDocument()
     })
@@ -346,16 +357,108 @@ describe('실시간 면접 (/interview/:sessionId)', () => {
       expect(answers[0]).toMatchObject({ answerText: '말한 내용' })
     })
 
-    it('미지원 브라우저면 다시 시도 버튼 없이 Chrome을 안내하고 타이머를 멈춘다', async () => {
+    it('미지원 브라우저면 다시 연결 버튼 없이 Chrome을 안내하고 시간은 계속 흐른다', async () => {
       uninstallSpeechRecognition()
       renderInterview()
       expect(await screen.findByText(/최신 Chrome 브라우저를 이용해 주세요/)).not.toHaveTextContent('텍스트')
-      expect(screen.queryByRole('button', { name: '음성 인식 다시 시도' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '다시 연결' })).not.toBeInTheDocument()
       expect(screen.queryByLabelText('답변 직접 입력')).not.toBeInTheDocument()
       await advance(5000)
-      expect(remainingSec()).toBe(ANSWER_TIME_LIMIT_SEC)
+      expect(remainingSec()).toBeLessThanOrEqual(ANSWER_TIME_LIMIT_SEC - 5)
       expect(screen.getByRole('button', { name: /답변 제출 후 다음 질문/ })).toBeEnabled()
       expect(screen.getByRole('button', { name: '면접 종료' })).toBeEnabled()
+    })
+  })
+
+  describe('카메라·마이크가 끊겼을 때', () => {
+    beforeEach(() => {
+      installSpeechRecognition()
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+    })
+    const setupUser = () => userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    const cameraPreview = () => screen.queryByLabelText('내 카메라 미리보기')
+
+    it('처음 권한을 요청하는 동안에는 배너를 띄우지 않는다', async () => {
+      installMediaDevices(vi.fn().mockReturnValue(deferred<MediaStream>().promise))
+      renderInterview()
+      await findFirstQuestion()
+      expect(screen.queryByRole('button', { name: '다시 연결' })).not.toBeInTheDocument()
+    })
+
+    it.each(['ROLE_USER', 'ROLE_ADMIN'] as const)(
+      '%s: 카메라만 끊기면 시간은 흐르고, 다시 연결해도 음성 인식이 끊기지 않는다',
+      async (role) => {
+        signInAsUser(role)
+        const stream = createFakeStream()
+        installMediaDevices(
+          vi
+            .fn()
+            .mockResolvedValueOnce(stream)
+            .mockResolvedValueOnce(createFakeStream(['video'])),
+        )
+        const user = setupUser()
+        renderInterview()
+        await findFirstQuestion()
+        await waitFor(() => expect(cameraPreview()).toBeInTheDocument())
+        const recognition = latestRecognition()
+        act(() => recognition.emitResult([{ transcript: '말하는 중', isFinal: false }]))
+        act(() => endTrack(stream, 'video'))
+        expect(screen.getByText(/^카메라 연결이 끊어졌습니다/)).toBeInTheDocument()
+        expect(cameraPreview()).not.toBeInTheDocument()
+        expect(screen.getByText('마이크 연결됨')).toBeInTheDocument()
+        const left = remainingSec()
+        await advance(3000)
+        expect(remainingSec()).toBeLessThanOrEqual(left - 3)
+
+        await user.click(screen.getByRole('button', { name: '다시 연결' }))
+        await waitFor(() => expect(cameraPreview()).toBeInTheDocument())
+        expect(screen.queryByRole('button', { name: '다시 연결' })).not.toBeInTheDocument()
+        expect(latestRecognition()).toBe(recognition)
+        expect(recognition.abort).not.toHaveBeenCalled()
+        expect(screen.getByTestId('transcript')).toHaveTextContent('말하는 중')
+      },
+    )
+
+    it('카메라·마이크·음성 인식이 모두 끊겨도 버튼은 하나이고, 한 번 누르면 모두 돌아온다', async () => {
+      const stream = createFakeStream()
+      installMediaDevices(vi.fn().mockResolvedValueOnce(stream).mockResolvedValueOnce(createFakeStream()))
+      const user = setupUser()
+      renderInterview()
+      await findFirstQuestion()
+      await waitFor(() => expect(cameraPreview()).toBeInTheDocument())
+      const blocked = latestRecognition()
+      act(() => blocked.emitResult([{ transcript: '끊기기 전 말', isFinal: true }]))
+      act(() => {
+        endTrack(stream, 'video')
+        endTrack(stream, 'audio')
+        blocked.emitError('audio-capture')
+      })
+      expect(screen.getByText(/^카메라와 마이크 연결이 끊어졌습니다/)).toBeInTheDocument()
+      expect(screen.getByText(/^음성 인식에 마이크를 사용할 수 없습니다/)).toBeInTheDocument()
+      expect(screen.getByText('마이크 연결 안 됨')).toBeInTheDocument()
+      const left = remainingSec()
+      await advance(3000)
+      expect(remainingSec()).toBeLessThanOrEqual(left - 3)
+
+      await user.click(screen.getByRole('button', { name: '다시 연결' }))
+      await waitFor(() => expect(cameraPreview()).toBeInTheDocument())
+      expect(screen.getByText('마이크 연결됨')).toBeInTheDocument()
+      expect(latestRecognition()).not.toBe(blocked)
+      expect(screen.getByText(/듣는 중/)).toBeInTheDocument()
+      expect(screen.getByTestId('transcript')).toHaveTextContent('끊기기 전 말')
+      expect(screen.queryByRole('button', { name: '다시 연결' })).not.toBeInTheDocument()
+    })
+
+    it.each([
+      ['NotAllowedError', /^카메라와 마이크 권한이 차단되었습니다/],
+      ['NotFoundError', /^카메라와 마이크를 찾을 수 없습니다/],
+      ['NotReadableError', /^다른 프로그램이 카메라와 마이크를 사용 중입니다/],
+      ['SomethingElse', /^카메라와 마이크를 시작하지 못했습니다/],
+    ])('처음부터 스트림을 얻지 못하면(%s) 원인과 다시 연결 버튼을 보여준다', async (name, message) => {
+      installMediaDevices(vi.fn().mockRejectedValue(domError(name)))
+      renderInterview()
+      expect(await screen.findByText(message)).toBeInTheDocument()
+      expect(screen.getAllByRole('button', { name: '다시 연결' })).toHaveLength(1)
     })
   })
 

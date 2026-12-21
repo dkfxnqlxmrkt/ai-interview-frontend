@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, vi } from 'vitest'
 import { clearTokens } from '@/auth/token-store'
 import { routes } from '@/routes'
 import { mockedResponseViolation, restSchema, restSchemaFiles } from '@/test/contracts'
-import { installAudioContext, installMediaElementStubs, uninstallMediaDevices } from '@/test/media'
+import { installAudioContext, installMediaElementStubs, installMediaStream, uninstallMediaDevices } from '@/test/media'
 import { server } from '@/test/server'
 import { uninstallSpeechRecognition } from '@/test/speech'
 // lazy 라우트 화면을 미리 불러온다 (아래 첫 렌더링 준비 참고)
@@ -29,6 +29,7 @@ beforeAll(() => {
     contractChecks.push(mockedResponseViolation(request, response).catch((e: unknown) => String(e)))
   })
   installAudioContext()
+  installMediaStream()
   installMediaElementStubs()
   // 첫 렌더링 준비 (AIS-75): 화면 모듈 로딩·스키마 컴파일·React와 jsdom 초기화는 파일마다 처음 한 번 든다.
   // 테스트 안에서 하면 부하가 있을 때 첫 테스트의 findBy·waitFor 대기(1초)를 다 쓰므로 여기서 끝낸다

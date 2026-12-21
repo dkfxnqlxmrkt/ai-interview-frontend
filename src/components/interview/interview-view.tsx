@@ -13,10 +13,11 @@ import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useAnswerTimer } from '@/hooks/use-answer-timer'
 import { useAudioLevel } from '@/hooks/use-audio-level'
-import { useMediaDevices } from '@/hooks/use-media-devices'
+import { useMediaDevices, type UseMediaDevicesResult } from '@/hooks/use-media-devices'
 import { useSilenceDetector } from '@/hooks/use-silence-detector'
 import { useSpeechRecognition, type SpeechRecognitionStatus } from '@/hooks/use-speech-recognition'
 import { ANSWER_TIME_LIMIT_SEC, SILENCE_TIMEOUT_SEC } from '@/lib/interview-config'
+import { kindsText, lostKinds } from '@/lib/media-labels'
 import { cn } from '@/lib/utils'
 
 /** 남은 시간이 이 값(초) 이하이면 타이머를 빨간색으로 */
@@ -28,7 +29,7 @@ function formatTime(seconds: number) {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
 }
 
-/** 음성 입력을 쓸 수 없는 STT 상태. 관리자는 텍스트 입력으로 전환하고, 일반 사용자는 타이머를 멈추고 재시도를 안내한다 */
+/** 음성 입력을 쓸 수 없는 STT 상태. 관리자는 텍스트 입력으로 전환한다 */
 const VOICE_BLOCKED: readonly SpeechRecognitionStatus[] = ['unsupported', 'denied', 'no-microphone', 'error']
 
 export function InterviewView({ sessionId, handoff }: { sessionId: number; handoff: CreateSessionResponse }) {
@@ -50,8 +51,8 @@ export function InterviewView({ sessionId, handoff }: { sessionId: number; hando
   const textAnswer = text !== null && text.key === qaLogId ? text.value : speech.finalText
   const voiceBlocked = VOICE_BLOCKED.includes(speech.status)
   const mode: InputMode = isAdmin && voiceBlocked ? 'text' : preferredMode
-  // 일반 사용자는 음성 인식이 막힌 때부터 실제로 재개될 때까지 제한 시간과 침묵 감지를 멈춘다
-  const paused = !isAdmin && (voiceBlocked || speech.resuming)
+  // 음성 인식이 막힌 때부터 실제로 재개될 때까지는 들을 수 없는 것이지 침묵이 아니다
+  const deaf = voiceBlocked || speech.resuming
   const currentAnswer = mode === 'voice' ? speech.transcript : textAnswer
 
   const canFinish = answering || phase.kind === 'failed'
@@ -65,7 +66,8 @@ export function InterviewView({ sessionId, handoff }: { sessionId: number; hando
   const timer = useAnswerTimer({
     resetKey: qaLogId,
     limitSec: ANSWER_TIME_LIMIT_SEC,
-    running: answering && !paused,
+    // 장치 문제로도 멈추지 않는다 (일시정지로 악용하는 것을 막는다. 5-1 화면 설계서 3-3)
+    running: answering,
     // 제한 시간 만료: 지금까지의 답변(없으면 빈 문자열)을 제출한다
     onExpire: () => loop.submit(currentAnswer, ANSWER_TIME_LIMIT_SEC),
   })
@@ -73,7 +75,7 @@ export function InterviewView({ sessionId, handoff }: { sessionId: number; hando
   const silence = useSilenceDetector({
     activity: speech.transcript,
     // 확인창이 떠 있는 동안은 멈추고, 닫으면 처음부터 다시 센다 (제한 시간은 계속 흐른다)
-    enabled: answering && !paused && !finishOpen && !skipOpen && mode === 'voice' && speech.transcript.trim() !== '',
+    enabled: answering && !deaf && !finishOpen && !skipOpen && mode === 'voice' && speech.transcript.trim() !== '',
     timeoutSec: SILENCE_TIMEOUT_SEC,
     onSilence: () => loop.submit(speech.transcript, timer.getElapsedSec()),
   })
@@ -96,18 +98,26 @@ export function InterviewView({ sessionId, handoff }: { sessionId: number; hando
     loop.finish({ answerText: currentAnswer, answerTimeSec: timer.getElapsedSec() })
   }
 
-  function retrySpeech() {
-    speech.retry()
-    setPreferredMode('voice')
+  /** 끊긴 것만 되살린다. 카메라만 끊겼으면 진행 중인 음성 인식은 건드리지 않는다 */
+  function reconnect() {
+    if (mediaMessage !== null) media.reconnect()
+    if (voiceBlocked) {
+      speech.retry()
+      setPreferredMode('voice')
+    }
   }
 
+  const mediaMessage = mediaMessageOf(media)
   const finishing = phase.kind === 'finishing'
   const progressIndex = question.step - 1
   const lowTime = timer.remainingSec <= LOW_TIME_SEC
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-6">
-      <SpeechBanner status={speech.status} isAdmin={isAdmin} onRetry={retrySpeech} />
+      <DeviceBanner
+        messages={[speechMessageOf(speech.status, isAdmin), mediaMessage].filter((m) => m !== null)}
+        onReconnect={mediaMessage !== null || speech.status !== 'unsupported' ? reconnect : undefined}
+      />
 
       <div className="flex flex-wrap items-center gap-3 rounded-2xl border bg-card px-4 py-3">
         <div className="flex items-center gap-3">
@@ -163,7 +173,7 @@ export function InterviewView({ sessionId, handoff }: { sessionId: number; hando
           <div className="flex flex-col gap-2 rounded-xl border bg-card p-3">
             <div className="flex items-center justify-between">
               <span className="text-sm font-medium">마이크</span>
-              <MicStatus active={media.hasAudio} />
+              <MicStatus active={media.hasAudio} inactiveLabel="마이크 연결 안 됨" />
             </div>
             <MicLevelBars levels={audio.levels} active={media.hasAudio && answering} className="h-6" />
           </div>
@@ -237,55 +247,62 @@ function loadingLabelOf(phase: InterviewPhase): string | null {
   }
 }
 
-const SPEECH_BANNER: Partial<Record<SpeechRecognitionStatus, { text: string; adminText: string; retry: boolean }>> = {
-  unsupported: {
-    text: '현재 브라우저는 음성 인식(Web Speech API)을 지원하지 않아 답변 시간을 멈췄습니다. 최신 Chrome 브라우저를 이용해 주세요.',
-    adminText:
-      '현재 브라우저는 음성 인식(Web Speech API)을 지원하지 않습니다. 텍스트 직접 입력 모드로 자동 전환되었습니다. 음성 답변을 원하시면 최신 Chrome 브라우저를 이용해 주세요.',
-    retry: false,
-  },
-  denied: {
-    text: '마이크(음성 인식) 권한이 차단되어 답변 시간을 멈췄습니다. 브라우저 주소창의 사이트 설정에서 마이크를 허용한 뒤 다시 시도해 주세요.',
-    adminText:
-      '마이크(음성 인식) 권한이 차단되어 텍스트 직접 입력 모드로 전환되었습니다. 브라우저 주소창의 사이트 설정에서 마이크를 허용한 뒤 다시 시도해 주세요.',
-    retry: true,
-  },
-  'no-microphone': {
-    text: '마이크를 사용할 수 없어 답변 시간을 멈췄습니다. 마이크 연결을 확인한 뒤 다시 시도해 주세요.',
-    adminText:
-      '마이크를 사용할 수 없어 텍스트 직접 입력 모드로 전환되었습니다. 마이크 연결을 확인한 뒤 다시 시도해 주세요.',
-    retry: true,
-  },
-  error: {
-    text: '음성 인식을 계속할 수 없어 답변 시간을 멈췄습니다. 네트워크 상태를 확인한 뒤 다시 시도해 주세요.',
-    adminText:
-      '음성 인식을 계속할 수 없어 텍스트 직접 입력 모드로 전환되었습니다. 네트워크 상태를 확인한 뒤 다시 시도해 주세요.',
-    retry: true,
-  },
+/** 음성 인식을 쓸 수 없는 원인과 조치. 쓸 수 있으면 null */
+function speechMessageOf(status: SpeechRecognitionStatus, isAdmin: boolean): string | null {
+  const switched = isAdmin ? ' 텍스트 직접 입력 모드로 전환되었습니다.' : ''
+  switch (status) {
+    case 'unsupported':
+      return `현재 브라우저는 음성 인식(Web Speech API)을 지원하지 않습니다.${switched} 음성으로 답변하려면 최신 Chrome 브라우저를 이용해 주세요.`
+    case 'denied':
+      return `마이크(음성 인식) 권한이 차단되었습니다.${switched} 브라우저 주소창의 사이트 설정에서 마이크를 허용한 뒤 다시 연결해 주세요.`
+    case 'no-microphone':
+      return `음성 인식에 마이크를 사용할 수 없습니다.${switched} 마이크 연결을 확인한 뒤 다시 연결해 주세요.`
+    case 'error':
+      return `음성 인식을 계속할 수 없습니다.${switched} 네트워크 상태를 확인한 뒤 다시 연결해 주세요.`
+    default:
+      return null
+  }
 }
 
-function SpeechBanner({
-  status,
-  isAdmin,
-  onRetry,
-}: {
-  status: SpeechRecognitionStatus
-  isAdmin: boolean
-  onRetry: () => void
-}) {
-  const banner = SPEECH_BANNER[status]
-  if (!banner) return null
+/** 카메라·마이크 스트림이 끊긴 원인과 조치. 모두 살아 있거나 권한을 요청하는 중이면 null */
+function mediaMessageOf({ status, hasVideo, hasAudio, missingKinds }: UseMediaDevicesResult): string | null {
+  if (hasVideo && hasAudio) return null
+  const kinds = kindsText(lostKinds(hasVideo, hasAudio))
+  switch (status) {
+    case 'denied':
+      return `${kinds} 권한이 차단되었습니다. 브라우저 주소창의 사이트 설정에서 허용한 뒤 다시 연결해 주세요.`
+    case 'not-found':
+      return `${kindsText(missingKinds)}를 찾을 수 없습니다. 장치를 연결한 뒤 다시 연결해 주세요.`
+    case 'in-use':
+      return `다른 프로그램이 ${kinds}를 사용 중입니다. 그 프로그램을 닫은 뒤 다시 연결해 주세요.`
+    case 'ready':
+    case 'disconnected':
+      return `${kinds} 연결이 끊어졌습니다. 장치 연결과 브라우저 권한을 확인한 뒤 다시 연결해 주세요.`
+    case 'error':
+      return `${kinds}를 시작하지 못했습니다. 다시 연결해 주세요.`
+    default:
+      return null
+  }
+}
+
+function DeviceBanner({ messages, onReconnect }: { messages: string[]; onReconnect?: () => void }) {
+  if (messages.length === 0) return null
   return (
     <div
       role="status"
       className="flex flex-wrap items-start gap-2.5 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive"
     >
       <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-      <p className="flex-1 leading-relaxed">{isAdmin ? banner.adminText : banner.text}</p>
-      {banner.retry && (
-        <Button variant="outline" size="sm" onClick={onRetry}>
+      <div className="flex-1 leading-relaxed">
+        {messages.map((message) => (
+          <p key={message}>{message}</p>
+        ))}
+        <p className="font-medium">답변 시간은 멈추지 않고 계속 흐릅니다.</p>
+      </div>
+      {onReconnect && (
+        <Button variant="outline" size="sm" onClick={onReconnect}>
           <RotateCcw aria-hidden="true" />
-          음성 인식 다시 시도
+          다시 연결
         </Button>
       )}
     </div>

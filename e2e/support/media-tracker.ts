@@ -19,6 +19,18 @@ export function installMediaTracker() {
   }
 }
 
+/** 장치가 분리된 것처럼 해당 종류의 살아 있는 트랙을 끝낸다 (stop()만으로는 ended 이벤트가 나지 않는다) */
+export async function endTracks(page: Page, kind: 'video' | 'audio') {
+  await page.evaluate((k) => {
+    const streams = (window as MediaTrackerWindow).__e2eMedia?.streams ?? []
+    for (const track of streams.flatMap((s) => s.getTracks())) {
+      if (track.kind !== k || track.readyState !== 'live') continue
+      track.stop()
+      track.dispatchEvent(new Event('ended'))
+    }
+  }, kind)
+}
+
 export type TrackSummary = { total: number; live: number; kinds: string[] }
 
 export async function trackSummary(page: Page): Promise<TrackSummary> {

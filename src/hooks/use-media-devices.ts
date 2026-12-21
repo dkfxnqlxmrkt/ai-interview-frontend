@@ -34,7 +34,7 @@ export interface UseMediaDevicesOptions {
 
 export interface UseMediaDevicesResult {
   status: MediaDevicesStatus
-  /** `ready`(또는 일부 트랙이 끝난 `disconnected`)일 때의 스트림. 그 외 null */
+  /** `ready`(또는 일부 트랙이 끝난 `disconnected`, `reconnect()` 중·실패)일 때의 스트림. 그 외 null */
   stream: MediaStream | null
   /** 살아 있는 영상 트랙이 있는지 */
   hasVideo: boolean
@@ -46,6 +46,8 @@ export interface UseMediaDevicesResult {
   errorName: string | null
   /** 기존 스트림을 정지하고 다시 요청한다. 권한 허용 후 "다시 시도" 버튼에 연결한다 */
   retry: () => void
+  /** 끊긴 장치만 다시 요청해 이어 붙인다. 살아 있는 트랙은 멈추지 않고, 실패해도 유지한다 (면접 화면 "다시 연결") */
+  reconnect: () => void
   /** 모든 트랙을 정지하고 `idle`로 돌아간다 */
   stop: () => void
 }
@@ -106,24 +108,29 @@ export function useMediaDevices(options: UseMediaDevicesOptions = {}): UseMediaD
   }, [release])
 
   /**
-   * 스트림을 요청한다. 첫 setState가 await 뒤에 일어나므로 effect에서 바로 호출해도 된다.
+   * 살아 있는 트랙이 없는 종류만 요청해 현재 스트림에 합친다. (`retry`·마운트는 스트림이 없는 상태라 모두 요청한다)
+   * 첫 setState가 await 뒤에 일어나므로 effect에서 바로 호출해도 된다.
    * 호출 전에 상태를 `requesting`으로 두는 것은 호출자 몫이다.
    */
   const acquire = useCallback(async () => {
     const requestId = ++requestIdRef.current
-    release()
 
-    let stream: MediaStream
+    let acquired: MediaStream
     try {
-      stream = await navigator.mediaDevices.getUserMedia(config.constraints)
+      acquired = await navigator.mediaDevices.getUserMedia({
+        video: !hasLiveTrack(streamRef.current, 'video') && config.constraints.video,
+        audio: !hasLiveTrack(streamRef.current, 'audio') && config.constraints.audio,
+      })
     } catch (error) {
       if (requestId !== requestIdRef.current) return
       const status = classifyMediaError(error)
       const missingKinds = status === 'not-found' ? await findMissingInputKinds() : []
       if (requestId !== requestIdRef.current) return
       setState({
-        ...EMPTY,
         status,
+        stream: streamRef.current,
+        hasVideo: hasLiveTrack(streamRef.current, 'video'),
+        hasAudio: hasLiveTrack(streamRef.current, 'audio'),
         missingKinds,
         errorName: error instanceof Error || error instanceof DOMException ? error.name : null,
       })
@@ -132,18 +139,22 @@ export function useMediaDevices(options: UseMediaDevicesOptions = {}): UseMediaD
 
     // 기다리는 동안 언마운트·재요청·stop()이 일어났으면 받은 스트림을 바로 정지한다.
     if (requestId !== requestIdRef.current) {
-      stopStream(stream)
+      stopStream(acquired)
       return
     }
 
+    const kept = streamRef.current?.getTracks().filter((track) => track.readyState === 'live') ?? []
+    const stream = kept.length > 0 ? new MediaStream([...kept, ...acquired.getTracks()]) : acquired
+    detachEndedRef.current?.()
     streamRef.current = stream
 
     // 장치 분리 등으로 트랙이 끝나면 상태에 반영한다. (track.stop() 호출로는 ended가 발생하지 않는다)
     const onEnded = () => {
-      if (requestId !== requestIdRef.current) return
+      if (streamRef.current !== stream) return
       setState((prev) => ({
         ...prev,
-        status: 'disconnected',
+        // 다시 연결하는 중이면 그 결과가 상태를 정한다
+        status: prev.status === 'requesting' ? 'requesting' : 'disconnected',
         hasVideo: hasLiveTrack(stream, 'video'),
         hasAudio: hasLiveTrack(stream, 'audio'),
       }))
@@ -159,14 +170,21 @@ export function useMediaDevices(options: UseMediaDevicesOptions = {}): UseMediaD
       hasVideo: hasLiveTrack(stream, 'video'),
       hasAudio: hasLiveTrack(stream, 'audio'),
     })
-  }, [config, release])
+  }, [config])
 
   const retry = useCallback(() => {
     if (!isGetUserMediaSupported()) {
       setState({ ...EMPTY, status: 'unsupported' })
       return
     }
+    release()
     setState({ ...EMPTY, status: 'requesting' })
+    void acquire()
+  }, [acquire, release])
+
+  const reconnect = useCallback(() => {
+    if (!isGetUserMediaSupported()) return
+    setState((prev) => ({ ...prev, status: 'requesting' }))
     void acquire()
   }, [acquire])
 
@@ -192,6 +210,7 @@ export function useMediaDevices(options: UseMediaDevicesOptions = {}): UseMediaD
     missingKinds: state.missingKinds,
     errorName: state.errorName,
     retry,
+    reconnect,
     stop,
   }
 }
