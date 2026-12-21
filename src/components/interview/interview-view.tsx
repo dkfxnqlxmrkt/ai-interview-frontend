@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { AlertTriangle, Loader2, RotateCcw, Timer } from 'lucide-react'
-import { errorMessage, hasErrorCode, isApiError, isRetryable } from '@/api/errors'
+import { errorMessage, isApiError, isRetryable } from '@/api/errors'
 import type { CreateSessionResponse } from '@/api/types'
 import { CameraFeed, MicLevelBars, MicStatus } from '@/components/media-preview'
 import { AnswerPanel, type InputMode } from '@/components/interview/answer-panel'
@@ -9,6 +9,7 @@ import { QuestionCard } from '@/components/interview/question-card'
 import { useInterviewLoop, type FailedStep, type InterviewPhase } from '@/components/interview/use-interview-loop'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useAnswerTimer } from '@/hooks/use-answer-timer'
 import { useAudioLevel } from '@/hooks/use-audio-level'
 import { useMediaDevices } from '@/hooks/use-media-devices'
@@ -48,6 +49,14 @@ export function InterviewView({ sessionId, handoff }: { sessionId: number; hando
   const mode: InputMode = voiceBlocked ? 'text' : preferredMode
   const currentAnswer = mode === 'voice' ? speech.transcript : textAnswer
 
+  const canFinish = answering || phase.kind === 'failed'
+  // 이미 종료된 면접이면 종료 확인이 필요 없으므로 닫는다
+  const [finishRequested, setFinishRequested] = useState(false)
+  const finishOpen = finishRequested && phase.kind !== 'closed'
+  // 빈 답변 확인은 물어본 문항(qaLogId)에 답하는 동안만 유효하다. 시간이 만료되면 저절로 닫힌다
+  const [skipRequestedFor, setSkipRequestedFor] = useState<number | null>(null)
+  const skipOpen = answering && skipRequestedFor === qaLogId
+
   const timer = useAnswerTimer({
     resetKey: qaLogId,
     limitSec: ANSWER_TIME_LIMIT_SEC,
@@ -58,16 +67,27 @@ export function InterviewView({ sessionId, handoff }: { sessionId: number; hando
 
   const silence = useSilenceDetector({
     activity: speech.transcript,
-    enabled: answering && mode === 'voice' && speech.transcript.trim() !== '',
+    // 확인창이 떠 있는 동안은 멈추고, 닫으면 처음부터 다시 센다 (제한 시간은 계속 흐른다)
+    enabled: answering && !finishOpen && !skipOpen && mode === 'voice' && speech.transcript.trim() !== '',
     timeoutSec: SILENCE_TIMEOUT_SEC,
     onSilence: () => loop.submit(speech.transcript, timer.getElapsedSec()),
   })
 
   function handleSubmit() {
+    if (currentAnswer.trim() === '') setSkipRequestedFor(qaLogId)
+    else loop.submit(currentAnswer, timer.getElapsedSec())
+  }
+
+  // 닫히는 애니메이션 중에 눌린 확인은 무시한다 (다음 문항에 적용되지 않도록)
+  function confirmSkip() {
+    if (!skipOpen) return
+    setSkipRequestedFor(null)
     loop.submit(currentAnswer, timer.getElapsedSec())
   }
 
-  function handleFinish() {
+  function confirmFinish() {
+    if (!finishOpen || !canFinish) return
+    setFinishRequested(false)
     loop.finish({ answerText: currentAnswer, answerTimeSec: timer.getElapsedSec() })
   }
 
@@ -76,7 +96,6 @@ export function InterviewView({ sessionId, handoff }: { sessionId: number; hando
     setPreferredMode('voice')
   }
 
-  const canFinish = answering || phase.kind === 'failed'
   const finishing = phase.kind === 'finishing'
   const progressIndex = question.step - 1
   const lowTime = timer.remainingSec <= LOW_TIME_SEC
@@ -119,7 +138,7 @@ export function InterviewView({ sessionId, handoff }: { sessionId: number; hando
           <Timer className="size-4" aria-hidden="true" />
           {formatTime(timer.remainingSec)}
         </div>
-        <Button variant="destructive" size="lg" onClick={handleFinish} disabled={!canFinish}>
+        <Button variant="destructive" size="lg" onClick={() => setFinishRequested(true)} disabled={!canFinish}>
           {finishing && <Loader2 className="animate-spin" />}
           면접 종료
         </Button>
@@ -173,6 +192,28 @@ export function InterviewView({ sessionId, handoff }: { sessionId: number; hando
           />
         </section>
       </div>
+
+      <ConfirmDialog
+        open={finishOpen}
+        onCancel={() => setFinishRequested(false)}
+        onConfirm={confirmFinish}
+        title="면접을 종료할까요?"
+        description={
+          loadingLabelOf(phase) ??
+          '종료하면 이 면접을 이어서 진행할 수 없습니다. 작성 중인 답변은 제출되고, 답변이 하나도 없으면 리포트가 만들어지지 않습니다.'
+        }
+        confirmLabel="종료하기"
+        confirmDisabled={!canFinish}
+        destructive
+      />
+      <ConfirmDialog
+        open={skipOpen}
+        onCancel={() => setSkipRequestedFor(null)}
+        onConfirm={confirmSkip}
+        title="답변 없이 넘어갈까요?"
+        description="이 문항은 무응답으로 제출되며 다시 답변할 수 없습니다."
+        confirmLabel="넘어가기"
+      />
     </div>
   )
 }
@@ -251,16 +292,19 @@ function PhaseAlert({
   const navigate = useNavigate()
 
   if (phase.kind === 'closed') {
+    const noAnswer = phase.status === 'NO_ANSWER'
     return (
       <Alert>
         <AlertTriangle aria-hidden="true" />
         <AlertTitle>이미 종료된 면접입니다</AlertTitle>
         <AlertDescription>
           <p className="leading-relaxed">
-            이 면접은 더 이상 답변을 받을 수 없습니다. 분석 결과는 리포트에서 확인해 주세요.
+            {noAnswer
+              ? '답변이 없어 종료된 면접입니다. 분석 결과와 리포트는 만들어지지 않습니다.'
+              : '이 면접은 더 이상 답변을 받을 수 없습니다. 분석 결과는 리포트에서 확인해 주세요.'}
           </p>
-          <Button size="sm" className="mt-2" onClick={() => navigate(`/report/${sessionId}`)}>
-            리포트 보기
+          <Button size="sm" className="mt-2" onClick={() => navigate(noAnswer ? '/history' : `/report/${sessionId}`)}>
+            {noAnswer ? '면접 이력 보기' : '리포트 보기'}
           </Button>
         </AlertDescription>
       </Alert>
@@ -270,8 +314,6 @@ function PhaseAlert({
   if (phase.kind !== 'failed') return null
 
   const { error, step } = phase
-  // 답변 0개로 종료(NO_ANSWER_SUBMITTED)는 다시 보내도 같은 결과이므로 재시도 대신 답변으로 돌아가게 한다
-  const showRetry = !hasErrorCode(error, 'NO_ANSWER_SUBMITTED')
   const traceId = isApiError(error) ? error.traceId : null
   return (
     <Alert variant="destructive">
@@ -279,19 +321,15 @@ function PhaseAlert({
       <AlertTitle>{FAILED_TITLE[step]}</AlertTitle>
       <AlertDescription>
         <p className="leading-relaxed">
-          {hasErrorCode(error, 'NO_ANSWER_SUBMITTED')
-            ? '최소 1개 문항에 답변한 뒤 면접을 종료할 수 있습니다.'
-            : errorMessage(error)}
+          {errorMessage(error)}
           {isRetryable(error) && ' 잠시 후 다시 시도해 주세요.'}
         </p>
         {traceId && <p className="font-mono text-xs text-muted-foreground">문의 코드: {traceId}</p>}
         <div className="mt-2 flex flex-wrap gap-2">
-          {showRetry && (
-            <Button size="sm" onClick={onRetry}>
-              <RotateCcw aria-hidden="true" />
-              다시 시도
-            </Button>
-          )}
+          <Button size="sm" onClick={onRetry}>
+            <RotateCcw aria-hidden="true" />
+            다시 시도
+          </Button>
           {canDismiss && (
             <Button size="sm" variant="outline" onClick={onDismiss}>
               답변 계속하기

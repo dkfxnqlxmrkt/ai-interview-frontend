@@ -1,5 +1,5 @@
 import { Link } from 'react-router'
-import { CircleAlert, PlayCircle } from 'lucide-react'
+import { CircleAlert, CircleSlash, PlayCircle } from 'lucide-react'
 import { errorMessage, hasErrorCode, isApiError } from '@/api/errors'
 import { FullPageLoading } from '@/components/require-auth'
 import { ReportAnalyzing } from '@/components/report/report-analyzing'
@@ -9,7 +9,7 @@ import { useReport } from '@/components/report/use-report'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { useNotifications } from '@/notifications/notification-context'
 
-/** /report/:sessionId — 세션 상태(서버 응답)에 따라 분석 대기·리포트·실패 화면을 보여준다 (5-1 문서 3-4) */
+/** /report/:sessionId — 세션 상태(서버 응답)에 따라 분석 대기·리포트·실패·답변 없음 화면을 보여준다 (5-1 문서 3-4) */
 export function ReportView({ sessionId }: { sessionId: number }) {
   const { view, refreshing, refreshError, refresh, reanalyzing, reanalyzeError, reanalyze } = useReport(sessionId)
   const { connection } = useNotifications()
@@ -28,6 +28,7 @@ export function ReportView({ sessionId }: { sessionId: number }) {
         />
       )}
       {view.kind === 'failed' && <ReportFailed pending={reanalyzing} error={reanalyzeError} onRetry={reanalyze} />}
+      {view.kind === 'no-answer' && <ReportNoAnswer />}
       {view.kind === 'completed' && <ReportCompleted session={view.session} report={view.report} />}
     </div>
   )
@@ -55,6 +56,27 @@ function ReportLoadError({ error, retrying, onRetry }: { error: unknown; retryin
             다시 시도
           </Button>
         )}
+        <Link to="/history" className={buttonVariants({ variant: 'outline', size: 'lg', className: 'h-10 px-4' })}>
+          면접 이력 보기
+        </Link>
+      </div>
+    </section>
+  )
+}
+
+/** 내용이 있는 답변 없이 끝난 면접. 최종 상태라 재분석·분석 대기가 없다 */
+function ReportNoAnswer() {
+  return (
+    <section className="flex flex-col items-center gap-4 rounded-2xl border bg-card px-6 py-12 text-center">
+      <CircleSlash className="size-8 text-muted-foreground" aria-hidden="true" />
+      <h1 className="text-xl font-bold">답변이 없어 종료됨</h1>
+      <p className="max-w-md text-sm leading-relaxed text-muted-foreground">
+        모든 문항이 비어 있어 리포트를 만들지 않았습니다. 새 면접을 시작해 답변해 보세요.
+      </p>
+      <div className="flex flex-wrap justify-center gap-2">
+        <Link to="/setup" className={buttonVariants({ size: 'lg', className: 'h-10 px-4' })}>
+          새 면접 시작
+        </Link>
         <Link to="/history" className={buttonVariants({ variant: 'outline', size: 'lg', className: 'h-10 px-4' })}>
           면접 이력 보기
         </Link>

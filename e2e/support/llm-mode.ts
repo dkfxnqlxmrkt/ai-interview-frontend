@@ -36,7 +36,7 @@ export const WORKER_START_COMMAND: Record<LlmMode, string> = {
 
 /** 모드별 대기 한도 */
 export const MODE_LIMITS: Record<LlmMode, { testTimeoutMs: number; questionTimeoutMs: number }> = {
-  // fake·outage: 질문 생성은 수백 ms. 시간은 대부분 침묵 자동 제출(문항당 약 5초)과 리포트 대기다
+  // fake·outage: 질문 생성은 수백 ms. 시간은 대부분 침묵 자동 제출(문항당 약 10초)과 리포트 대기다
   fake: { testTimeoutMs: 3 * 60_000, questionTimeoutMs: 30_000 },
   // outage: 면접 종료 뒤 세션 FAILED까지 약 25~30초, 한도 120초
   outage: { testTimeoutMs: 5 * 60_000, questionTimeoutMs: 30_000 },

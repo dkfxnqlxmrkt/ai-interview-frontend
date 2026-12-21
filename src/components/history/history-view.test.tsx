@@ -75,6 +75,13 @@ describe('면접 이력 (/history)', () => {
     expect(requested).toEqual(['?page=0&size=20'])
   })
 
+  it('답변 없이 끝난 면접(NO_ANSWER)은 답변이 없어 종료됨으로 보여준다', async () => {
+    server.use(http.get(url(LIST_PATH), () => page([summary({ status: 'NO_ANSWER', totalScore: null })])))
+    renderHistory()
+    const list = await screen.findByRole('list', { name: '면접 이력' })
+    expect(within(list).getByRole('link')).toHaveTextContent('답변이 없어 종료됨')
+  })
+
   it('이력이 없으면 첫 면접 시작 안내를 보여준다', async () => {
     server.use(http.get(url(LIST_PATH), () => page([])))
     renderHistory()

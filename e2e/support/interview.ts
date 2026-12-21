@@ -160,7 +160,10 @@ export async function answerAllQuestions(page: Page, session: CreatedSession): P
     await expectQuestionShown(page, question, maxQuestions)
 
     const answerText = ANSWERS[(step - 1) % ANSWERS.length]
-    const answered = page.waitForResponse((r) => isSubmitAnswer(r.url(), r.request().method()))
+    // 발화와 침묵 대기(SILENCE_TIMEOUT_SEC)까지 포함해 기다린다
+    const answered = page.waitForResponse((r) => isSubmitAnswer(r.url(), r.request().method()), {
+      timeout: SILENCE_TIMEOUT_SEC * 1000 + 15_000,
+    })
     const next =
       step < maxQuestions
         ? page.waitForResponse((r) => isNextQuestion(r.url(), r.request().method()), { timeout: QUESTION_TIMEOUT_MS })

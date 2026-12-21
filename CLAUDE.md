@@ -136,7 +136,7 @@ docs/                    # docker.md
 
 ### 화면 상태
 - 모든 데이터 화면은 `Loading`, `Empty`, `Error` 상태를 가진다. (5-1 화면 설계서의 예외 상태)
-- 세션 상태 전이(`IN_PROGRESS` → `ANALYZING` → `COMPLETED` / `FAILED`)는 서버 응답 기준으로만 바꾼다.
+- 세션 상태 전이(`IN_PROGRESS` → `ANALYZING` → `COMPLETED` / `FAILED`, 내용이 있는 답변 없이 종료하면 `IN_PROGRESS` → `NO_ANSWER`)는 서버 응답 기준으로만 바꾼다.
 
 ### 화면 문구
 - 화면 문구는 한국어로 쓴다. 코드 식별자·명령어·파일 경로·로그 원문은 그대로 둔다.

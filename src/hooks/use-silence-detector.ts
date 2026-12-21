@@ -52,7 +52,11 @@ export function useSilenceDetector({
         onSilenceRef.current()
       }
     }, 1000)
-    return () => window.clearInterval(id)
+    return () => {
+      window.clearInterval(id)
+      // 멈췄다가 같은 활동으로 다시 셀 때 이전 카운트다운이 잠깐 보이지 않게 비운다
+      setCount(null)
+    }
   }, [counting, activity, timeoutSec, onSilenceRef])
 
   const cancel = useCallback(() => setCancelledFor(activity), [activity])

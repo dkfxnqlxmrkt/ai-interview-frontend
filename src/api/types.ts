@@ -30,7 +30,6 @@ export type ErrorCode =
   | 'ANSWER_ALREADY_SUBMITTED'
   | 'PREVIOUS_ANSWER_REQUIRED'
   | 'QUESTION_LIMIT_REACHED'
-  | 'NO_ANSWER_SUBMITTED'
   | 'REPORT_NOT_READY'
   | 'ACCOUNT_LOCKED'
   | 'INTERNAL_ERROR'
@@ -154,7 +153,8 @@ export type Experience = 'NEW' | 'EXPERIENCED'
 
 export type QuestionType = 'MAIN' | 'FOLLOW_UP'
 
-export type SessionStatus = 'IN_PROGRESS' | 'ANALYZING' | 'COMPLETED' | 'FAILED'
+/** NO_ANSWER는 내용이 있는 답변 없이 끝난 면접. 최종 상태이며 리포트·알림·재분석이 없다 */
+export type SessionStatus = 'IN_PROGRESS' | 'ANALYZING' | 'COMPLETED' | 'FAILED' | 'NO_ANSWER'
 
 export type Question = {
   /** 답변 제출 시 그대로 보낸다 */
@@ -196,7 +196,7 @@ export type SubmitAnswerRequest = {
   answerTimeSec: number
 }
 
-/** POST /api/v1/interviews/sessions/{sessionId}/finish 202 응답. 정상 처리되면 status는 ANALYZING */
+/** POST /api/v1/interviews/sessions/{sessionId}/finish 202 응답. status는 ANALYZING, 내용이 있는 답변이 없으면 NO_ANSWER */
 export type FinishSessionResponse = {
   sessionId: number
   status: SessionStatus

@@ -61,6 +61,7 @@ test('실제 음성 인식 결과가 자막과 제출 답변(answerText)에 들�
   const finishButton = page.getByRole('button', { name: '면접 종료' })
   await expect(finishButton).toBeEnabled({ timeout: 180_000 })
   await finishButton.click()
+  await page.getByRole('alertdialog').getByRole('button', { name: '종료하기' }).click()
   await page.waitForURL(`**/report/${session.sessionId}**`, { timeout: 60_000 })
   await expect.poll(async () => (await trackSummary(page)).live, { message: '미디어 트랙 정리' }).toBe(0)
 })

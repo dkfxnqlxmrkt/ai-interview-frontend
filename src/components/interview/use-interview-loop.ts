@@ -40,7 +40,7 @@ export interface InterviewLoop {
   retry: () => void
   /** 종료 실패 안내를 닫고 현재 문항 답변으로 돌아갈 수 있는지 (현재 문항을 아직 제출하지 않았을 때) */
   canDismiss: boolean
-  /** 종료 실패 안내(NO_ANSWER_SUBMITTED 등)를 닫고 답변으로 돌아간다 */
+  /** 종료 실패 안내를 닫고 답변으로 돌아간다 */
   dismiss: () => void
 }
 

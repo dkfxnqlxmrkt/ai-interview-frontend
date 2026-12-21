@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { ChevronRight, CircleAlert, CircleCheck, Loader2, MicVocal, PlayCircle } from 'lucide-react'
+import { ChevronRight, CircleAlert, CircleCheck, CircleSlash, Loader2, MicVocal, PlayCircle } from 'lucide-react'
 import { errorMessage, isAbortError } from '@/api/errors'
 import { getSessions } from '@/api/interviews'
 import type { SessionStatus, SessionSummaryResponse } from '@/api/types'
@@ -21,6 +21,7 @@ const STATUS_META: Record<SessionStatus, { label: string; className: string; ico
   ANALYZING: { label: '분석 중', className: 'bg-secondary text-secondary-foreground', icon: Loader2 },
   FAILED: { label: '분석 실패', className: 'bg-destructive/10 text-destructive', icon: CircleAlert },
   IN_PROGRESS: { label: '진행 중', className: 'bg-muted text-muted-foreground', icon: PlayCircle },
+  NO_ANSWER: { label: '답변이 없어 종료됨', className: 'bg-muted text-muted-foreground', icon: CircleSlash },
 }
 
 type HistoryState =
