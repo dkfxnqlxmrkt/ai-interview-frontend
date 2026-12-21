@@ -7,7 +7,7 @@ AI 면접 시스템의 React 프론트엔드 레포지토리. 로그인 → 면�
 | 화면 | Jira | 내용 |
 | --- | --- | --- |
 | 로그인·대기실 | AIS-24 (8-2) | Google OAuth 로그인, JWT 저장·갱신, `getUserMedia` 캠·마이크 점검, 직무·경력 선택 후 세션 생성 |
-| 실시간 면접 | AIS-25 (8-3) | `Web Speech API` 한국어 STT, 침묵 감지·타이머 자동 제출, 꼬리질문 배지, 텍스트 입력 폴백 |
+| 실시간 면접 | AIS-25 (8-3) | `Web Speech API` 한국어 STT, 침묵 감지·타이머 자동 제출, 꼬리질문 배지, 음성 인식 불가 시 타이머 정지·재시도(텍스트 입력은 관리자 전용) |
 | 리포트·이력 | AIS-26 (8-4) | SSE(`REPORT_READY`/`REPORT_FAILED`) 알림, 종합 코칭 리포트 대시보드, 재분석, 과거 면접 이력 |
 
 **API 계약(REST·SSE 요청·응답, 에러 코드, 세션 상태)은 [.claude/references/contracts.md](.claude/references/contracts.md)에 정리한다.** 코드를 쓰기 전에 해당 절을 읽는다. 원본은 Confluence AIS 스페이스(3-2 REST·SSE API, 5-1 화면 설계서)이며, 둘이 다르면 Confluence를 따르고 `/spec-sync`로 요약을 갱신한다. (파일이 아직 없으면 `/spec-sync`로 처음 만든다)
@@ -60,7 +60,7 @@ npm run build          # 프로덕션 빌드 (tsc -b && vite build → dist/)
 
 ```bash
 npx playwright install chromium  # 처음 한 번 (sudo 불필요)
-npm run test:e2e                 # fake 모드(기본): 시나리오 1·2·4·5 — 로그인 → 대기실 → 면접 루프(꼬리 질문) → 종료 → 채점·리포트 완료, 이력·토스트·404·로그아웃 SSE 종료, 프로필 조회·수정
+npm run test:e2e                 # fake 모드(기본): 시나리오 1·2·4·5·6 — 로그인 → 대기실 → 면접 루프(꼬리 질문) → 종료 → 채점·리포트 완료, 이력·토스트·404·로그아웃 SSE 종료, 프로필 조회·수정, 음성 인식 불가·관리자 텍스트 입력
 npm run test:e2e:outage          # outage 모드: 시나리오 1·3(+4의 태그 없는 테스트, 5) — 꼬리 질문 MAIN 대체 → 종료 → 세션 FAILED
 npm run test:e2e:real-stt        # 실제 Web Speech API 인식 (Google Chrome·네트워크). 먼저 bash e2e/real-stt/make-answer-wav.sh
 ```
@@ -131,7 +131,7 @@ docs/                    # docker.md
 - 읽지 않음 배지는 클라이언트 상태로만 관리한다.
 
 ### 브라우저 API
-- `getUserMedia`·`SpeechRecognition`은 권한 거부·미지원·장치 없음 상태를 모두 화면에 처리한다. (미지원이면 텍스트 입력 폴백)
+- `getUserMedia`·`SpeechRecognition`은 권한 거부·미지원·장치 없음 상태를 모두 화면에 처리한다. 음성 인식을 쓸 수 없으면 일반 사용자는 텍스트로 바꾸지 않고 타이머를 멈춘 뒤 재시도를 안내하며(미지원 브라우저는 대기실에서 시작 차단), `ROLE_ADMIN`만 텍스트 입력을 쓴다.
 - 화면을 떠날 때 미디어 트랙·음성 인식·타이머·SSE 연결을 정리한다(cleanup). 정리하지 않으면 카메라 표시등이 켜진 채 남는다.
 
 ### 화면 상태

@@ -155,12 +155,12 @@ export function errorResponse(status: number, code: ErrorCode, message = '에러
 
 export { http, HttpResponse }
 
-/** 새로고침 직후 로그인 복구 상태를 만든다: Refresh Token 저장 + refresh·me 응답 */
-export function signInAsUser() {
+/** 새로고침 직후 로그인 복구 상태를 만든다: Refresh Token 저장 + refresh·me 응답. 관리자는 role을 넘긴다 */
+export function signInAsUser(role: UserResponse['role'] = 'ROLE_USER') {
   window.localStorage.setItem('ai-interview.refreshToken', 'refresh-0')
   server.use(
     http.post(url('/api/v1/auth/refresh'), () => HttpResponse.json(tokenResponse(1))),
-    http.get(url('/api/v1/users/me'), () => HttpResponse.json(meResponse)),
+    http.get(url('/api/v1/users/me'), () => HttpResponse.json({ ...meResponse, role })),
   )
 }
 

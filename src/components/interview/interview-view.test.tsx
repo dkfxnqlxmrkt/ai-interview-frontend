@@ -17,7 +17,12 @@ import {
   signInAsUser,
   url,
 } from '@/test/server'
-import { installSpeechRecognition, latestRecognition } from '@/test/speech'
+import {
+  FakeSpeechRecognition,
+  installSpeechRecognition,
+  latestRecognition,
+  uninstallSpeechRecognition,
+} from '@/test/speech'
 
 const SESSION_PATH = `/api/v1/interviews/sessions/${sessionResponse.sessionId}`
 
@@ -59,6 +64,18 @@ function mockLoop(options: { next?: Question } = {}) {
   return { calls, answers }
 }
 
+/** 첫 질문이 보이고 effect(음성 인식 시작)까지 끝날 때까지 기다린다 */
+async function findFirstQuestion() {
+  const question = await screen.findByText('자기소개를 해주세요.')
+  await act(async () => {})
+  return question
+}
+
+/** 화면에 표시된 남은 시간(초) */
+function remainingSec() {
+  return Number(/남은 시간 (\d+)초/.exec(screen.getByLabelText(/^남은 시간/).getAttribute('aria-label')!)![1])
+}
+
 async function advance(ms: number) {
   await act(() => vi.advanceTimersByTimeAsync(ms))
 }
@@ -77,7 +94,7 @@ describe('실시간 면접 (/interview/:sessionId)', () => {
 
     it('첫 질문과 maxQuestions 진행 배지를 보여주고 ko-KR 연속 인식을 시작한다', async () => {
       renderInterview()
-      expect(await screen.findByText('자기소개를 해주세요.')).toBeInTheDocument()
+      expect(await findFirstQuestion()).toBeInTheDocument()
       expect(screen.getByLabelText('5문항 중 1번째')).toHaveTextContent('Q1 / 5')
       const recognition = latestRecognition()
       expect(recognition.lang).toBe('ko-KR')
@@ -89,7 +106,7 @@ describe('실시간 면접 (/interview/:sessionId)', () => {
     it('중간 결과를 자막으로 보여주고, 침묵이 이어지면 한 번만 자동 제출한 뒤 꼬리 질문으로 넘어간다', async () => {
       const { calls, answers } = mockLoop()
       renderInterview()
-      await screen.findByText('자기소개를 해주세요.')
+      await findFirstQuestion()
       const recognition = latestRecognition()
 
       act(() => recognition.emitResult([{ transcript: '저는 백엔드', isFinal: false }]))
@@ -117,7 +134,7 @@ describe('실시간 면접 (/interview/:sessionId)', () => {
     it('자동 제출 카운트다운을 취소하면 제출하지 않는다', async () => {
       const { calls } = mockLoop()
       renderInterview()
-      await screen.findByText('자기소개를 해주세요.')
+      await findFirstQuestion()
       act(() => latestRecognition().emitResult([{ transcript: '음', isFinal: true }]))
       await advance((SILENCE_TIMEOUT_SEC - 1) * 1000)
       await userEvent
@@ -130,7 +147,7 @@ describe('실시간 면접 (/interview/:sessionId)', () => {
     it('말이 없으면 제한 시간 만료 시 빈 문자열을 제출한다', async () => {
       const { answers } = mockLoop()
       renderInterview()
-      await screen.findByText('자기소개를 해주세요.')
+      await findFirstQuestion()
       await advance(ANSWER_TIME_LIMIT_SEC * 1000)
       expect(await screen.findByText('그때 병목은 무엇이었나요?')).toBeInTheDocument()
       expect(answers).toEqual([{ qaLogId: 100, answerText: '', answerTimeSec: ANSWER_TIME_LIMIT_SEC }])
@@ -138,7 +155,7 @@ describe('실시간 면접 (/interview/:sessionId)', () => {
 
     it('브라우저가 인식을 끝내면 답변 중에는 다시 시작한다', async () => {
       renderInterview()
-      await screen.findByText('자기소개를 해주세요.')
+      await findFirstQuestion()
       const recognition = latestRecognition()
       expect(recognition.start).toHaveBeenCalledTimes(1)
       act(() => recognition.emitEnd())
@@ -166,7 +183,7 @@ describe('실시간 면접 (/interview/:sessionId)', () => {
       const stream = createFakeStream()
       installMediaDevices(vi.fn().mockResolvedValue(stream))
       const router = renderInterview(last)
-      await screen.findByText('자기소개를 해주세요.')
+      await findFirstQuestion()
       expect(screen.getByLabelText('1문항 중 1번째')).toBeInTheDocument()
       const recognition = latestRecognition()
 
@@ -184,7 +201,7 @@ describe('실시간 면접 (/interview/:sessionId)', () => {
 
     it('말이 없어(no-speech) 여러 번 끊겨도 오류로 바꾸지 않고 계속 다시 시작한다', async () => {
       renderInterview()
-      await screen.findByText('자기소개를 해주세요.')
+      await findFirstQuestion()
       const recognition = latestRecognition()
       for (let i = 0; i < 8; i++) {
         act(() => {
@@ -197,19 +214,148 @@ describe('실시간 면접 (/interview/:sessionId)', () => {
       expect(screen.queryByLabelText('답변 직접 입력')).not.toBeInTheDocument()
     })
 
-    it('권한이 거부되면 텍스트 입력으로 전환하고 이미 인식한 내용을 이어받는다', async () => {
+    it('관리자는 권한이 거부되면 텍스트 입력으로 전환하고 이미 인식한 내용을 이어받으며 타이머는 계속 흐른다', async () => {
+      signInAsUser('ROLE_ADMIN')
       const { answers } = mockLoop()
       renderInterview()
-      await screen.findByText('자기소개를 해주세요.')
+      await findFirstQuestion()
       act(() => latestRecognition().emitResult([{ transcript: '말한 내용', isFinal: true }]))
       act(() => latestRecognition().emitError('not-allowed'))
       expect(await screen.findByText(/권한이 차단되어 텍스트 직접 입력 모드로 전환/)).toBeInTheDocument()
       expect(screen.getByLabelText('답변 직접 입력')).toHaveValue('말한 내용')
+      const before = remainingSec()
+      await advance(5000)
+      expect(remainingSec()).toBeLessThanOrEqual(before - 5)
       await userEvent
         .setup({ advanceTimers: vi.advanceTimersByTime })
         .click(screen.getByRole('button', { name: /답변 제출 후 다음 질문/ }))
       await screen.findByText('그때 병목은 무엇이었나요?')
       expect(answers[0]).toMatchObject({ answerText: '말한 내용' })
+    })
+  })
+
+  describe('입력 방식 탭', () => {
+    beforeEach(() => installSpeechRecognition())
+
+    it('일반 사용자에게는 음성/텍스트 입력 탭을 보여주지 않는다', async () => {
+      renderInterview()
+      await findFirstQuestion()
+      expect(screen.getByTestId('transcript')).toBeInTheDocument()
+      expect(screen.queryByRole('tab')).not.toBeInTheDocument()
+    })
+
+    it('관리자는 탭으로 텍스트 입력으로 바꿔 답변할 수 있다', async () => {
+      signInAsUser('ROLE_ADMIN')
+      const { answers } = mockLoop()
+      renderInterview()
+      await userEvent.click(await screen.findByRole('tab', { name: '텍스트 직접 입력' }))
+      await userEvent.type(screen.getByLabelText('답변 직접 입력'), '관리자 답변')
+      await userEvent.click(screen.getByRole('button', { name: /답변 제출 후 다음 질문/ }))
+      await screen.findByText('그때 병목은 무엇이었나요?')
+      expect(answers[0]).toMatchObject({ answerText: '관리자 답변' })
+    })
+  })
+
+  describe('일반 사용자의 음성 인식이 막혔을 때', () => {
+    beforeEach(() => {
+      installSpeechRecognition()
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+    })
+    const setupUser = () => userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+
+    it.each([
+      ['not-allowed', /권한이 차단되어/],
+      ['audio-capture', /마이크를 사용할 수 없어/],
+      ['language-not-supported', /음성 인식을 계속할 수 없어/],
+    ])('%s이면 음성 화면을 유지하고 원인과 다시 시도 버튼을 보여준다', async (error, message) => {
+      renderInterview()
+      await findFirstQuestion()
+      act(() => latestRecognition().emitError(error))
+      expect(screen.getByText(message)).not.toHaveTextContent('텍스트')
+      expect(screen.getByRole('button', { name: '음성 인식 다시 시도' })).toBeInTheDocument()
+      expect(screen.getByTestId('transcript')).toBeInTheDocument()
+      expect(screen.queryByLabelText('답변 직접 입력')).not.toBeInTheDocument()
+    })
+
+    it('타이머와 자동 제출을 멈추고, 다시 시도해 인식이 시작되면 남은 시간과 인식한 내용을 이어 간다', async () => {
+      const { calls, answers } = mockLoop()
+      const user = setupUser()
+      renderInterview()
+      await findFirstQuestion()
+      await advance(3000)
+      const blocked = latestRecognition()
+      act(() => blocked.emitResult([{ transcript: '확정된 말', isFinal: true }]))
+      act(() => blocked.emitResult([{ transcript: '확정 전 말', isFinal: false }]))
+      act(() => {
+        blocked.emitError('not-allowed')
+        blocked.emitEnd()
+      })
+      const left = remainingSec()
+      await advance(ANSWER_TIME_LIMIT_SEC * 2 * 1000)
+      expect(remainingSec()).toBe(left)
+      expect(calls).toEqual([])
+      expect(screen.getByTestId('transcript')).toHaveTextContent('확정된 말 확정 전 말')
+
+      // 권한 팝업이 떠 있는 동안(start 했지만 onstart 전)에는 아직 멈춰 있다
+      FakeSpeechRecognition.holdStart = true
+      await user.click(screen.getByRole('button', { name: '음성 인식 다시 시도' }))
+      const resumed = latestRecognition()
+      expect(resumed).not.toBe(blocked)
+      await advance(5000)
+      expect(remainingSec()).toBe(left)
+
+      act(() => resumed.onstart?.())
+      await advance(2000)
+      expect(remainingSec()).toBeLessThan(left)
+      expect(remainingSec()).toBeGreaterThanOrEqual(left - 3)
+      act(() => resumed.emitResult([{ transcript: '이어서 한 말', isFinal: true }]))
+      expect(screen.getByTestId('transcript')).toHaveTextContent('확정된 말 확정 전 말 이어서 한 말')
+      await advance(SILENCE_TIMEOUT_SEC * 1000)
+      await screen.findByText('그때 병목은 무엇이었나요?')
+      expect(answers[0]).toMatchObject({ answerText: '확정된 말 확정 전 말 이어서 한 말' })
+    })
+
+    it('막힌 동안에도 인식한 내용을 제출할 수 있고, 다음 문항에서 비어 있으면 확인창을 띄운다', async () => {
+      const { answers } = mockLoop()
+      const user = setupUser()
+      renderInterview()
+      await findFirstQuestion()
+      act(() => latestRecognition().emitResult([{ transcript: '말한 내용', isFinal: true }]))
+      act(() => latestRecognition().emitError('not-allowed'))
+      await user.click(screen.getByRole('button', { name: /답변 제출 후 다음 질문/ }))
+      await screen.findByText('그때 병목은 무엇이었나요?')
+      expect(answers[0]).toMatchObject({ answerText: '말한 내용' })
+
+      await advance(5000)
+      expect(remainingSec()).toBe(ANSWER_TIME_LIMIT_SEC)
+      await user.click(screen.getByRole('button', { name: /답변 제출 후 다음 질문/ }))
+      expect(screen.getByRole('alertdialog', { name: '답변 없이 넘어갈까요?' })).toBeInTheDocument()
+    })
+
+    it('막힌 동안 면접을 종료하면 인식한 내용을 제출한 뒤 끝낸다', async () => {
+      const { calls, answers } = mockLoop()
+      const user = setupUser()
+      const router = renderInterview()
+      await findFirstQuestion()
+      act(() => latestRecognition().emitResult([{ transcript: '말한 내용', isFinal: true }]))
+      act(() => latestRecognition().emitError('audio-capture'))
+      await user.click(screen.getByRole('button', { name: '면접 종료' }))
+      await user.click(screen.getByRole('button', { name: '종료하기' }))
+      await waitFor(() => expect(router.state.location.pathname).toBe('/report/42'))
+      expect(calls).toEqual(['answer', 'finish'])
+      expect(answers[0]).toMatchObject({ answerText: '말한 내용' })
+    })
+
+    it('미지원 브라우저면 다시 시도 버튼 없이 Chrome을 안내하고 타이머를 멈춘다', async () => {
+      uninstallSpeechRecognition()
+      renderInterview()
+      expect(await screen.findByText(/최신 Chrome 브라우저를 이용해 주세요/)).not.toHaveTextContent('텍스트')
+      expect(screen.queryByRole('button', { name: '음성 인식 다시 시도' })).not.toBeInTheDocument()
+      expect(screen.queryByLabelText('답변 직접 입력')).not.toBeInTheDocument()
+      await advance(5000)
+      expect(remainingSec()).toBe(ANSWER_TIME_LIMIT_SEC)
+      expect(screen.getByRole('button', { name: /답변 제출 후 다음 질문/ })).toBeEnabled()
+      expect(screen.getByRole('button', { name: '면접 종료' })).toBeEnabled()
     })
   })
 
@@ -224,7 +370,7 @@ describe('실시간 면접 (/interview/:sessionId)', () => {
       const { calls } = mockLoop()
       const user = setupUser()
       renderInterview()
-      await screen.findByText('자기소개를 해주세요.')
+      await findFirstQuestion()
       act(() => latestRecognition().emitResult([{ transcript: '답변', isFinal: true }]))
       await advance((SILENCE_TIMEOUT_SEC - 1) * 1000)
       expect(screen.getByText(/초 후 자동 제출/)).toBeInTheDocument()
@@ -246,7 +392,7 @@ describe('실시간 면접 (/interview/:sessionId)', () => {
       const { answers } = mockLoop()
       const user = setupUser()
       renderInterview()
-      await screen.findByText('자기소개를 해주세요.')
+      await findFirstQuestion()
       await user.click(screen.getByRole('button', { name: /답변 제출 후 다음 질문/ }))
       expect(screen.getByRole('alertdialog', { name: '답변 없이 넘어갈까요?' })).toBeInTheDocument()
 
@@ -261,7 +407,7 @@ describe('실시간 면접 (/interview/:sessionId)', () => {
       const { answers } = mockLoop()
       const user = setupUser()
       renderInterview()
-      await screen.findByText('자기소개를 해주세요.')
+      await findFirstQuestion()
       await user.click(screen.getByRole('button', { name: /답변 제출 후 다음 질문/ }))
       act(() => latestRecognition().emitResult([{ transcript: '늦게 인식된 답변', isFinal: false }]))
       await user.click(screen.getByRole('button', { name: '넘어가기' }))
@@ -281,7 +427,7 @@ describe('실시간 면접 (/interview/:sessionId)', () => {
       )
       const user = setupUser()
       const router = renderInterview()
-      await screen.findByText('자기소개를 해주세요.')
+      await findFirstQuestion()
       const firstRecognition = latestRecognition()
       await user.click(screen.getByRole('button', { name: '면접 종료' }))
       await advance(ANSWER_TIME_LIMIT_SEC * 1000)
@@ -302,8 +448,9 @@ describe('실시간 면접 (/interview/:sessionId)', () => {
     })
   })
 
-  describe('텍스트 입력 폴백과 오류', () => {
-    // SpeechRecognition을 설치하지 않는다 (미지원 브라우저)
+  describe('텍스트 입력(관리자)과 오류', () => {
+    // SpeechRecognition을 설치하지 않는다 (미지원 브라우저). 관리자는 텍스트 입력으로 자동 전환된다
+    beforeEach(() => signInAsUser('ROLE_ADMIN'))
 
     it('미지원 브라우저면 안내와 함께 텍스트로 입력해 수동 제출한다', async () => {
       const { answers } = mockLoop()

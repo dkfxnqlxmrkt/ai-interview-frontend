@@ -4,7 +4,7 @@ import { SPEECH_LANG } from '@/lib/interview-config'
 
 /**
  * 음성 인식 상태.
- * - `unsupported`: 브라우저에 SpeechRecognition이 없음 → 텍스트 입력 폴백
+ * - `unsupported`: 브라우저에 SpeechRecognition이 없음
  * - `idle`: 인식하지 않는 중 (active=false 또는 시작 대기)
  * - `listening`: 인식 중
  * - `denied`: 마이크·음성 인식 권한 거부 (not-allowed, service-not-allowed)
@@ -32,6 +32,8 @@ export interface UseSpeechRecognitionResult {
   interimText: string
   /** finalText + interimText. 답변 제출 시 이 값을 쓴다 */
   transcript: string
+  /** retry() 뒤 인식이 실제로 다시 시작(onstart)되기를 기다리는 중 (권한 팝업이 떠 있는 동안 포함) */
+  resuming: boolean
   /** 오류 상태를 지우고 다시 시작을 시도한다 (권한을 허용한 뒤 버튼으로) */
   retry: () => void
 }
@@ -79,6 +81,7 @@ export function useSpeechRecognition({
   const [text, setText] = useState<TextState>({ key: resetKey, finalText: '', interimText: '' })
   const [listening, setListening] = useState(false)
   const [fatal, setFatal] = useState<FatalStatus | null>(null)
+  const [resuming, setResuming] = useState(false)
   // 확정 텍스트는 인식 재시작(onend → start) 사이에도 이어 붙여야 하므로 ref에 질문별로 누적한다.
   const committedRef = useRef<{ key: string | number; text: string }>({ key: resetKey, text: '' })
 
@@ -108,7 +111,9 @@ export function useSpeechRecognition({
     }
 
     recognition.onstart = () => {
-      if (!disposed) setListening(true)
+      if (disposed) return
+      setListening(true)
+      setResuming(false)
     }
     recognition.onresult = (event) => {
       if (disposed) return
@@ -135,9 +140,10 @@ export function useSpeechRecognition({
     recognition.onend = () => {
       if (disposed) return
       setListening(false)
+      // 막힌 상태에서는 보이던 중간 결과를 그대로 둔다 (제출하거나 retry()에서 확정한다)
+      if (stopped) return
       // 끊긴 시점의 중간 결과는 다시 오지 않으므로 확정 텍스트만 남긴다
       setText({ key: resetKey, finalText: committedRef.current.text, interimText: '' })
-      if (stopped) return
       // 말이 없어 끝난 경우(no-speech·정상 종료)는 오래 생각하는 중일 수 있으므로 한도에 세지 않는다
       const errored = lastError !== null && lastError !== 'no-speech' && lastError !== 'aborted'
       lastError = null
@@ -179,9 +185,17 @@ export function useSpeechRecognition({
     }
   }, [active, resetKey, lang, fatal])
 
-  const retry = useCallback(() => setFatal(null), [])
-
   const current = text.key === resetKey ? text : { finalText: '', interimText: '' }
+  const transcript = joinText(current.finalText, current.interimText)
+
+  const retry = useCallback(() => {
+    // 막히기 전의 중간 결과는 다시 오지 않으므로 확정해 이어 붙인다
+    committedRef.current = { key: resetKey, text: transcript }
+    setText({ key: resetKey, finalText: transcript, interimText: '' })
+    setFatal(null)
+    setResuming(true)
+  }, [resetKey, transcript])
+
   let status: SpeechRecognitionStatus
   if (!supported) status = 'unsupported'
   else if (fatal !== null) status = fatal
@@ -193,7 +207,8 @@ export function useSpeechRecognition({
     status,
     finalText: current.finalText,
     interimText: current.interimText,
-    transcript: joinText(current.finalText, current.interimText),
+    transcript,
+    resuming: resuming && fatal === null,
     retry,
   }
 }
