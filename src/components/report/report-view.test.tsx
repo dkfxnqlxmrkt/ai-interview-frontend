@@ -95,6 +95,17 @@ describe('리포트 화면 (/report/:sessionId)', () => {
     expect(await screen.findByText('답변하지 않고 종료한 문항입니다.')).toBeInTheDocument()
   })
 
+  it('NO_ANSWER면 답변이 없어 종료됨과 이동 링크만 보여주고 리포트를 조회하지 않는다', async () => {
+    const session = mockSession('NO_ANSWER')
+    renderReport()
+    expect(await screen.findByRole('heading', { name: '답변이 없어 종료됨' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '새 면접 시작' })).toHaveAttribute('href', '/setup')
+    expect(screen.getByRole('link', { name: '면접 이력 보기' })).toHaveAttribute('href', '/history')
+    expect(screen.queryByRole('button', { name: /다시 분석/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: ANALYZING_TITLE })).not.toBeInTheDocument()
+    expect(session.reportCalls).toBe(0)
+  })
+
   it('주소의 ?status= 쿼리가 아니라 서버 세션 상태로 화면을 정한다', async () => {
     mockSession('ANALYZING')
     renderReport('/report/42?status=COMPLETED')

@@ -4,8 +4,8 @@
 /** 문항당 답변 제한 시간(초). 대기실 안내 문구와 면접 타이머가 함께 쓴다 (5-1 화면 설계서) */
 export const ANSWER_TIME_LIMIT_SEC = 90
 
-/** 마지막 음성 인식 결과 이후 이 시간(초) 동안 말이 없으면 답변을 자동 제출한다 (3~4초) */
-export const SILENCE_TIMEOUT_SEC = 4
+/** 마지막 음성 인식 결과 이후 이 시간(초) 동안 말이 없으면 답변을 자동 제출한다. 마지막 카운트다운을 포함한다 (5-1 화면 설계서) */
+export const SILENCE_TIMEOUT_SEC = 8
 
 /** 침묵 자동 제출 전 화면에 보여주는 카운트다운(초). SILENCE_TIMEOUT_SEC보다 작거나 같다 */
 export const SILENCE_COUNTDOWN_SEC = 3

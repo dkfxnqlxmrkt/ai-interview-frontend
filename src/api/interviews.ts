@@ -42,7 +42,8 @@ export function requestNextQuestion(sessionId: number, signal?: AbortSignal): Pr
 
 /**
  * 면접 종료·리포트 생성 요청 (202). 마지막 답변 202를 받은 뒤에 호출한다.
- * 실패: NO_ANSWER_SUBMITTED(409, 답변 0개), INVALID_SESSION_STATUS(409, COMPLETED 세션)
+ * 내용이 있는 답변이 하나도 없으면 리포트 없이 NO_ANSWER로 끝난다.
+ * 실패: INVALID_SESSION_STATUS(409, COMPLETED·NO_ANSWER 세션)
  */
 export function finishSession(sessionId: number, signal?: AbortSignal): Promise<FinishSessionResponse> {
   return apiFetch<FinishSessionResponse>(`${SESSIONS_PATH}/${sessionId}/finish`, { method: 'POST', signal })
