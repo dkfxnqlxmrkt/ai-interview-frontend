@@ -11,6 +11,7 @@ import {
   isSubmitAnswer,
   progressLabel,
   QUESTION_TIMEOUT_MS,
+  remainingSec,
   startInterview,
 } from './support/interview'
 import { endTracks, trackSummary } from './support/media-tracker'
@@ -21,11 +22,6 @@ async function actAsAdmin(page: Page) {
     const response = await route.fetch()
     await route.fulfill({ response, json: { ...(await response.json()), role: 'ROLE_ADMIN' } })
   })
-}
-
-async function remainingSec(page: Page): Promise<number> {
-  const label = await page.getByLabel(/^남은 시간 \d+초$/).getAttribute('aria-label')
-  return Number(label?.match(/\d+/)?.[0])
 }
 
 test(

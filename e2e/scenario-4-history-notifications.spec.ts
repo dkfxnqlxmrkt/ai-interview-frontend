@@ -178,7 +178,7 @@ test(
     await page.goto('/history')
     await subscribed
     const row = page.getByRole('list', { name: '면접 이력' }).getByRole('link', { name: /진행 중/ })
-    await expect(row).toHaveAttribute('href', `/report/${session.sessionId}`)
+    await expect(row).toHaveAttribute('href', `/interview/${session.sessionId}`)
 
     const finishedAt = Date.now()
     await finishApi(request, accessToken, session.sessionId)

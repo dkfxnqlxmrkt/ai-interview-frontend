@@ -5,6 +5,7 @@ import { getMe, updateMe } from '@/api/users'
 import { AuthContext, type AuthContextValue, type AuthStatus } from '@/auth/auth-context'
 import { SignupLoginFailedError } from '@/auth/signup-error'
 import { hasRefreshToken, subscribeTokens } from '@/auth/token-store'
+import { clearAnswerDrafts } from '@/lib/answer-draft'
 
 type AuthState = {
   status: AuthStatus
@@ -54,7 +55,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(
     () =>
       subscribeTokens((event) => {
-        if (event.type === 'cleared') setState(UNAUTHENTICATED)
+        if (event.type !== 'cleared') return
+        // 로그아웃(다른 탭 포함)하면 이 탭에 보관한 면접 답변도 지운다. 만료는 다시 로그인해 이어할 수 있어 남긴다
+        if (event.reason !== 'expired') clearAnswerDrafts()
+        setState(UNAUTHENTICATED)
       }),
     [],
   )

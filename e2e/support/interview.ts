@@ -89,6 +89,12 @@ export function progressLabel(page: Page, step: number, maxQuestions: number) {
   return page.getByLabel(`${maxQuestions}문항 중 ${step}번째`)
 }
 
+/** 화면에 표시된 남은 답변 시간(초) */
+export async function remainingSec(page: Page): Promise<number> {
+  const label = await page.getByLabel(/^남은 시간 \d+초$/).getAttribute('aria-label')
+  return Number(label?.match(/\d+/)?.[0])
+}
+
 /** 질문 카드 영역 */
 export function questionArea(page: Page) {
   return page.getByRole('region', { name: '면접 질문과 답변' })
@@ -134,7 +140,7 @@ export type InterviewRun = {
 }
 
 /**
- * 가짜 STT(installFakeSpeechRecognition)로 모든 문항에 답해 면접을 끝낸다.
+ * 가짜 STT(installFakeSpeechRecognition)로 session.question부터 남은 모든 문항에 답해 면접을 끝낸다.
  * 문항마다: 질문 표시(유형 배지) → 발화 → 침묵 카운트다운 → 자동 제출 202 → 다음 질문 200.
  * 마지막 답변 202 뒤 finish가 자동 호출되어 /report/:sessionId로 이동할 때까지 기다린다.
  */
@@ -155,7 +161,7 @@ export async function answerAllQuestions(page: Page, session: CreatedSession): P
   let question: Question = session.question
   const observed: ObservedQuestion[] = []
 
-  for (let step = 1; step <= maxQuestions; step++) {
+  for (let step = question.step; step <= maxQuestions; step++) {
     expect(question.step).toBe(step)
     await expectQuestionShown(page, question, maxQuestions)
 

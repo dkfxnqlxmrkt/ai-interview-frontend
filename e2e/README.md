@@ -49,7 +49,7 @@ AI Worker의 LLM 설정에 따라 E2E를 나눈다(AIS-59). 로컬 CPU Ollama는
 
 | 모드 (`E2E_LLM_MODE`) | worker 환경변수 | `/health/llm` 기대값 | 명령 | 시나리오 |
 | --- | --- | --- | --- | --- |
-| `fake` (기본) | `LLM_PROVIDER=fake` | `{"llmProvider":"fake","reachable":true}` | `npm run test:e2e` | 1, 2(`@fake`), 4(전체), 5, 6(`@fake`) |
+| `fake` (기본) | `LLM_PROVIDER=fake` | `{"llmProvider":"fake","reachable":true}` | `npm run test:e2e` | 1, 2(`@fake`), 4(전체), 5, 6(`@fake`), 7(`@fake`) |
 | `outage` | `LLM_PROVIDER=ollama OLLAMA_BASE_URL=http://127.0.0.1:1` | `{"llmProvider":"ollama","reachable":false}` | `npm run test:e2e:outage` | 1, 3(`@outage`), 4(태그 없는 4개), 5 |
 | `real` (수동) | `LLM_PROVIDER=ollama` + `ollama serve` | `{"llmProvider":"ollama","reachable":true}` | `npm run test:e2e:real` | 1, 4(태그 없는 4개), 5 |
 
@@ -68,7 +68,7 @@ AI Worker의 LLM 설정에 따라 E2E를 나눈다(AIS-59). 로컬 CPU Ollama는
 ## 명령
 
 ```bash
-npm run test:e2e           # 기본 fake 모드: 시나리오 1·2·4·5·6 (가짜 카메라·마이크·STT). 실제 STT 제외
+npm run test:e2e           # 기본 fake 모드: 시나리오 1·2·4·5·6·7 (가짜 카메라·마이크·STT). 실제 STT 제외
 npm run test:e2e:outage    # outage 모드: 시나리오 1·3과 시나리오 4의 태그 없는 테스트
 npm run test:e2e:real      # real 모드(로컬 Ollama, 수동): 시나리오 1
 npm run test:e2e:real-stt  # 실제 Web Speech API 인식 (네트워크·Google 음성 서비스 필요). E2E_LLM_MODE 기본 fake
@@ -86,7 +86,7 @@ fake·outage 모드는 질문이 고정 문장이거나 지식 베이스 본질�
 | `support/media-tracker.ts` | getUserMedia 스트림 기록 → 화면을 떠난 뒤 live 트랙 0 확인. `endTracks()`는 장치 분리처럼 트랙을 끝낸다 |
 | `global-setup.ts` | 시작 점검: worker `/health/llm`이 `E2E_LLM_MODE` 기대값과 같은지 |
 | `support/llm-mode.ts` | 모드 정의, `/health/llm` 기대값, worker 기동 명령, 모드별 대기 한도, 제외 태그 |
-| `support/interview.ts` | 대기실 카메라 재생 확인, 세션 생성(`startInterview`), 질문 표시 확인, 가짜 STT로 모든 문항 답변·종료(`answerAllQuestions`) |
+| `support/interview.ts` | 대기실 카메라 재생 확인, 세션 생성(`startInterview`), 질문 표시 확인, 가짜 STT로 남은 모든 문항 답변·종료(`answerAllQuestions`), 남은 시간 읽기(`remainingSec`) |
 | `support/sessions.ts` | 데이터 준비용 Core API 호출: 세션 생성(`createSessionApi`), 모든 문항 답변(`answerAllApi`), `finishApi`, 면접 한 번 끝까지(`runInterviewApi`), 이력 조회(`listSessionsApi`) |
 | `support/report.ts` | 면접 종료 뒤 리포트 결과 확인: 세션 조회 API(`waitForSessionOutcome`) + 결과 화면·SSE 알림(`expectReportOutcome`), FAILED 재분석(`requestReanalysis`) |
 | `scenario-1-login-lobby.spec.ts` | (모든 모드) 화면 폼 로그인 → 카메라 재생·마이크 레벨 → 직군·경력 → 세션 생성 → 첫 질문·`Q1 / maxQuestions` |
@@ -95,6 +95,7 @@ fake·outage 모드는 질문이 고정 문장이거나 지식 베이스 본질�
 | `scenario-4-history-notifications.spec.ts` | 이력·리포트 접근·알림 (아래 "이력·알림 검사") |
 | `scenario-5-profile.spec.ts` | (모든 모드) 마이페이지 내 프로필 조회·수정·중복 전화번호 (아래 "프로필 검사") |
 | `scenario-6-voice-only.spec.ts` | (`@fake`) 일반 사용자: 텍스트 입력 없음, 음성 인식 막힘 → 시간은 계속 흐름 → 다시 연결 → 인식 내용 유지 / 카메라 끊김 → 다시 연결 → 미리보기 복구, 음성 인식 유지 / 미지원 브라우저의 대기실 차단 / 관리자(`/users/me` 응답의 `role`만 `ROLE_ADMIN`으로 바꿈): 미지원 브라우저에서 시작해 텍스트로 답변 제출 |
+| `scenario-7-resume.spec.ts` | (`@fake`) Q2에서 탭을 닫음 → 새 탭 이력의 `진행 중` 행(24시간 안내) → 이어하기 → 나가 있던 만큼 줄어든 남은 시간 → 끝까지 답변 → 리포트 `COMPLETED` / 발화 뒤 새로고침 → 인식한 답변과 남은 시간 유지 → 이어 말해 제출한 `answerText`에 새로고침 전 내용 포함 |
 | `real-stt/` | 실제 음성 인식 (아래) |
 
 - 가짜 장치: `--use-fake-device-for-media-stream`, `--use-fake-ui-for-media-stream`, 권한 `camera`·`microphone` 허용, `--autoplay-policy=no-user-gesture-required`(마이크 레벨 AudioContext).

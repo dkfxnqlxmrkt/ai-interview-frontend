@@ -9,7 +9,7 @@ import { useNotificationSignal } from '@/notifications/notification-context'
  * 리포트 화면 상태. 세션 상태(서버 응답)로만 정한다 (주소 쿼리를 보지 않는다).
  * - loading: 첫 조회 중
  * - error: 첫 조회 실패 (SESSION_NOT_FOUND 포함)
- * - in-progress / analyzing / failed / no-answer: 세션 status 그대로
+ * - in-progress / analyzing / failed / no-answer / abandoned: 세션 status 그대로
  * - completed: 세션 COMPLETED + 리포트 조회 성공
  */
 export type ReportView =
@@ -19,6 +19,7 @@ export type ReportView =
   | { kind: 'analyzing'; session: SessionDetailResponse }
   | { kind: 'failed'; session: SessionDetailResponse }
   | { kind: 'no-answer'; session: SessionDetailResponse }
+  | { kind: 'abandoned'; session: SessionDetailResponse }
   | { kind: 'completed'; session: SessionDetailResponse; report: ReportResponse }
 
 export type UseReportResult = {
@@ -47,6 +48,8 @@ async function fetchView(sessionId: number, signal: AbortSignal): Promise<Report
       return { kind: 'failed', session }
     case 'NO_ANSWER':
       return { kind: 'no-answer', session }
+    case 'ABANDONED':
+      return { kind: 'abandoned', session }
     case 'COMPLETED':
       try {
         const report = await getReport(sessionId, signal)
@@ -112,7 +115,7 @@ export function useReport(sessionId: number): UseReportResult {
     const kind = viewRef.current.kind
     if (signal.type === 'CONNECTED') {
       // FAILED도 늦게 성공해 COMPLETED가 될 수 있으므로 다시 조회한다
-      if (kind !== 'completed' && kind !== 'no-answer') {
+      if (kind !== 'completed' && kind !== 'no-answer' && kind !== 'abandoned') {
         reload()
       }
       return

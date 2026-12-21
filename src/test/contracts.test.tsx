@@ -195,6 +195,8 @@ describe('계약 예시를 API 레이어가 그대로 처리한다', () => {
     'interviews/get-session.response--in-progress.json',
     'interviews/get-session.response--analyzing.json',
     'interviews/get-session.response--completed.json',
+    'interviews/get-session.response--no-answer.json',
+    'interviews/get-session.response--abandoned.json',
   ])('%s: getSession', async (name) => {
     signIn()
     const body = restExample<SessionDetailResponse>(name)

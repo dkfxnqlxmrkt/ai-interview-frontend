@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { ChevronRight, CircleAlert, CircleCheck, CircleSlash, Loader2, MicVocal, PlayCircle } from 'lucide-react'
+import {
+  ChevronRight,
+  CircleAlert,
+  CircleCheck,
+  CirclePause,
+  CircleSlash,
+  Loader2,
+  MicVocal,
+  PlayCircle,
+} from 'lucide-react'
 import { errorMessage, isAbortError } from '@/api/errors'
 import { getSessions } from '@/api/interviews'
 import type { SessionStatus, SessionSummaryResponse } from '@/api/types'
@@ -22,6 +31,7 @@ const STATUS_META: Record<SessionStatus, { label: string; className: string; ico
   FAILED: { label: '분석 실패', className: 'bg-destructive/10 text-destructive', icon: CircleAlert },
   IN_PROGRESS: { label: '진행 중', className: 'bg-muted text-muted-foreground', icon: PlayCircle },
   NO_ANSWER: { label: '답변이 없어 종료됨', className: 'bg-muted text-muted-foreground', icon: CircleSlash },
+  ABANDONED: { label: '중단됨', className: 'bg-muted text-muted-foreground', icon: CirclePause },
 }
 
 type HistoryState =
@@ -213,10 +223,11 @@ function HistoryEmpty() {
 
 function HistoryRow({ item }: { item: SessionSummaryResponse }) {
   const meta = STATUS_META[item.status]
+  const inProgress = item.status === 'IN_PROGRESS'
   return (
     <li className="not-last:border-b">
       <Link
-        to={`/report/${item.sessionId}`}
+        to={inProgress ? `/interview/${item.sessionId}` : `/report/${item.sessionId}`}
         className="flex items-center gap-4 px-4 py-4 transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-none md:px-5"
       >
         <div className="flex flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-4">
@@ -228,6 +239,11 @@ function HistoryRow({ item }: { item: SessionSummaryResponse }) {
             <span className="ml-1.5 text-sm font-normal text-muted-foreground">
               · {EXPERIENCE_LABEL[item.experience] ?? item.experience} · {item.questionCount}문항
             </span>
+            {inProgress && (
+              <span className="block text-xs font-normal text-muted-foreground">
+                시작 후 24시간 안에 이어할 수 있어요
+              </span>
+            )}
           </span>
         </div>
         <span

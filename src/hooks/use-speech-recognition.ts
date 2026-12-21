@@ -18,8 +18,10 @@ type FatalStatus = Extract<SpeechRecognitionStatus, 'denied' | 'no-microphone' |
 export interface UseSpeechRecognitionOptions {
   /** true인 동안 인식한다. false가 되면 즉시 중단(abort)한다 */
   active: boolean
-  /** 값이 바뀌면 인식을 다시 시작하고 누적 텍스트를 비운다 (질문 전환) */
+  /** 값이 바뀌면 인식을 다시 시작하고 누적 텍스트를 initialText로 되돌린다 (질문 전환) */
   resetKey: string | number
+  /** 이 문항의 시작 텍스트. 인식 결과를 뒤에 이어 붙인다 (새로고침 전에 보관한 답변) */
+  initialText?: string
   lang?: string
 }
 
@@ -32,8 +34,8 @@ export interface UseSpeechRecognitionResult {
   interimText: string
   /** finalText + interimText. 답변 제출 시 이 값을 쓴다 */
   transcript: string
-  /** retry() 뒤 인식이 실제로 다시 시작(onstart)되기를 기다리는 중 (권한 팝업이 떠 있는 동안 포함) */
-  resuming: boolean
+  /** 처음 시작하거나 retry()한 뒤 인식이 실제로 시작(onstart)되기를 기다리는 중 (권한 팝업이 떠 있는 동안 포함) */
+  starting: boolean
   /** 오류 상태를 지우고 다시 시작을 시도한다 (권한을 허용한 뒤 버튼으로) */
   retry: () => void
 }
@@ -75,22 +77,23 @@ interface TextState {
 export function useSpeechRecognition({
   active,
   resetKey,
+  initialText = '',
   lang = SPEECH_LANG,
 }: UseSpeechRecognitionOptions): UseSpeechRecognitionResult {
   const [supported] = useState(() => getSpeechRecognitionConstructor() !== null)
-  const [text, setText] = useState<TextState>({ key: resetKey, finalText: '', interimText: '' })
+  const [text, setText] = useState<TextState>({ key: resetKey, finalText: initialText, interimText: '' })
   const [listening, setListening] = useState(false)
   const [fatal, setFatal] = useState<FatalStatus | null>(null)
-  const [resuming, setResuming] = useState(false)
+  const [starting, setStarting] = useState(true)
   // 확정 텍스트는 인식 재시작(onend → start) 사이에도 이어 붙여야 하므로 ref에 질문별로 누적한다.
-  const committedRef = useRef<{ key: string | number; text: string }>({ key: resetKey, text: '' })
+  const committedRef = useRef<{ key: string | number; text: string }>({ key: resetKey, text: initialText })
 
   useEffect(() => {
     if (!active || fatal !== null) return
     const Ctor = getSpeechRecognitionConstructor()
     if (!Ctor) return
 
-    if (committedRef.current.key !== resetKey) committedRef.current = { key: resetKey, text: '' }
+    if (committedRef.current.key !== resetKey) committedRef.current = { key: resetKey, text: initialText }
 
     let disposed = false
     let stopped = false
@@ -113,7 +116,7 @@ export function useSpeechRecognition({
     recognition.onstart = () => {
       if (disposed) return
       setListening(true)
-      setResuming(false)
+      setStarting(false)
     }
     recognition.onresult = (event) => {
       if (disposed) return
@@ -183,9 +186,9 @@ export function useSpeechRecognition({
         // 이미 끝난 인스턴스
       }
     }
-  }, [active, resetKey, lang, fatal])
+  }, [active, resetKey, initialText, lang, fatal])
 
-  const current = text.key === resetKey ? text : { finalText: '', interimText: '' }
+  const current = text.key === resetKey ? text : { finalText: initialText, interimText: '' }
   const transcript = joinText(current.finalText, current.interimText)
 
   const retry = useCallback(() => {
@@ -193,7 +196,7 @@ export function useSpeechRecognition({
     committedRef.current = { key: resetKey, text: transcript }
     setText({ key: resetKey, finalText: transcript, interimText: '' })
     setFatal(null)
-    setResuming(true)
+    setStarting(true)
   }, [resetKey, transcript])
 
   let status: SpeechRecognitionStatus
@@ -208,7 +211,7 @@ export function useSpeechRecognition({
     finalText: current.finalText,
     interimText: current.interimText,
     transcript,
-    resuming: resuming && fatal === null,
+    starting: starting && fatal === null,
     retry,
   }
 }

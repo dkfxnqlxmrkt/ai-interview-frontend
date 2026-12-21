@@ -82,6 +82,24 @@ describe('면접 이력 (/history)', () => {
     expect(within(list).getByRole('link')).toHaveTextContent('답변이 없어 종료됨')
   })
 
+  it('진행 중 면접은 이어하기 안내와 함께 면접 화면으로, 중단된 면접은 중단됨으로 리포트 화면에 연결한다', async () => {
+    server.use(
+      http.get(url(LIST_PATH), () =>
+        page([
+          summary({ sessionId: 2, status: 'IN_PROGRESS', totalScore: null, completedAt: null }),
+          summary({ sessionId: 1, status: 'ABANDONED', totalScore: null, completedAt: null }),
+        ]),
+      ),
+    )
+    renderHistory()
+    const rows = within(await screen.findByRole('list', { name: '면접 이력' })).getAllByRole('link')
+    expect(rows[0]).toHaveAttribute('href', '/interview/2')
+    expect(rows[0]).toHaveTextContent('시작 후 24시간 안에 이어할 수 있어요')
+    expect(rows[1]).toHaveAttribute('href', '/report/1')
+    expect(rows[1]).toHaveTextContent('중단됨')
+    expect(rows[1]).not.toHaveTextContent('이어할 수 있어요')
+  })
+
   it('이력이 없으면 첫 면접 시작 안내를 보여준다', async () => {
     server.use(http.get(url(LIST_PATH), () => page([])))
     renderHistory()

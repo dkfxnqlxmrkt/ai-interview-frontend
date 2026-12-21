@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { isApiError } from '@/api/errors'
@@ -7,7 +7,8 @@ import type { SignupRequest } from '@/api/types'
 import { AuthProvider } from '@/auth/auth-provider'
 import { useAuth, type AuthContextValue } from '@/auth/auth-context'
 import { isSignupLoginFailedError, SignupLoginFailedError } from '@/auth/signup-error'
-import { getAccessToken, getRefreshToken, REFRESH_TOKEN_KEY } from '@/auth/token-store'
+import { clearTokens, getAccessToken, getRefreshToken, REFRESH_TOKEN_KEY } from '@/auth/token-store'
+import { loadAnswerDraft, saveAnswerDraft } from '@/lib/answer-draft'
 import { errorResponse, http, HttpResponse, meResponse, server, tokenResponse, url } from '@/test/server'
 
 function Probe() {
@@ -93,6 +94,15 @@ describe('AuthProvider', () => {
     expect(logoutBody).toEqual({ refreshToken: 'refresh-1' })
     expect(getAccessToken()).toBeNull()
     expect(getRefreshToken()).toBeNull()
+  })
+
+  it('로그아웃하면 보관한 면접 답변을 지우고, 로그인 만료면 다시 로그인해 이어하도록 남긴다', () => {
+    renderProvider()
+    saveAnswerDraft(42, 100, '답변')
+    act(() => clearTokens('expired'))
+    expect(loadAnswerDraft(42, 100)).toBe('답변')
+    act(() => clearTokens('logout'))
+    expect(loadAnswerDraft(42, 100)).toBe('')
   })
 
   it('서버 로그아웃이 실패해도 로컬 토큰과 사용자는 지워진다', async () => {

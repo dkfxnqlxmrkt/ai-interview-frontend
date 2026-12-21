@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router'
 import { AlertTriangle, ArrowRight, Check, Loader2 } from 'lucide-react'
 import { hasErrorCode, isApiError, errorMessage } from '@/api/errors'
 import { createSession } from '@/api/interviews'
-import { saveSessionHandoff } from '@/api/session-handoff'
 import type { Experience, Occupation } from '@/api/types'
 import { useAuth } from '@/auth/auth-context'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -61,9 +60,8 @@ export function SetupView() {
     setStarting(true)
     setCreateError(null)
     try {
-      const session = await createSession({ occupation, experience })
-      saveSessionHandoff(session)
-      if (mountedRef.current) navigate(`/interview/${session.sessionId}`)
+      const { sessionId } = await createSession({ occupation, experience })
+      if (mountedRef.current) navigate(`/interview/${sessionId}`)
     } catch (error) {
       // 자동 재시도하지 않는다. 사용자가 버튼으로 다시 시도한다.
       if (mountedRef.current) setCreateError(error)
