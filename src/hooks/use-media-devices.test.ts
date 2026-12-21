@@ -1,7 +1,7 @@
-import { renderHook, waitFor } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { useMediaDevices } from '@/hooks/use-media-devices'
-import { createFakeStream, deferred, domError, installMediaDevices } from '@/test/media'
+import { createFakeStream, deferred, domError, endTrack, installMediaDevices } from '@/test/media'
 
 describe('useMediaDevices', () => {
   it('getUserMedia가 없으면 unsupported', () => {
@@ -92,11 +92,48 @@ describe('useMediaDevices', () => {
     installMediaDevices(vi.fn().mockResolvedValue(stream))
     const { result } = renderHook(() => useMediaDevices())
     await waitFor(() => expect(result.current.status).toBe('ready'))
-    const video = stream.tracks[0]
-    Object.assign(video, { readyState: 'ended' })
-    video.dispatchEvent(new Event('ended'))
+    endTrack(stream, 'video')
     await waitFor(() => expect(result.current.status).toBe('disconnected'))
     expect(result.current.hasVideo).toBe(false)
     expect(result.current.hasAudio).toBe(true)
+  })
+
+  it('reconnect는 끊긴 종류만 요청해 합치고 살아 있는 트랙은 그대로 둔다', async () => {
+    const first = createFakeStream()
+    const camera = createFakeStream(['video'])
+    const getUserMedia = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(camera)
+    installMediaDevices(getUserMedia)
+    const { result, unmount } = renderHook(() => useMediaDevices())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    act(() => endTrack(first, 'video'))
+
+    act(() => result.current.reconnect())
+    expect(result.current).toMatchObject({ status: 'requesting', hasAudio: true })
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    expect(getUserMedia).toHaveBeenLastCalledWith({ video: true, audio: false })
+    const mic = first.tracks[1]
+    expect(mic.stop).not.toHaveBeenCalled()
+    expect(result.current.stream!.getTracks()).toEqual([mic, camera.tracks[0]])
+    expect(result.current).toMatchObject({ hasVideo: true, hasAudio: true })
+
+    // 유지한 트랙이 나중에 끊겨도 감지하고, 언마운트하면 모두 정지한다
+    act(() => endTrack(first, 'audio'))
+    expect(result.current).toMatchObject({ status: 'disconnected', hasVideo: true, hasAudio: false })
+    unmount()
+    expect(camera.tracks[0].stop).toHaveBeenCalled()
+  })
+
+  it('reconnect가 실패해도 살아 있는 트랙은 유지하고, 그 뒤 끊기는 것도 감지한다', async () => {
+    const first = createFakeStream()
+    installMediaDevices(vi.fn().mockResolvedValueOnce(first).mockRejectedValue(domError('NotAllowedError')))
+    const { result } = renderHook(() => useMediaDevices())
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    act(() => endTrack(first, 'video'))
+    act(() => result.current.reconnect())
+    await waitFor(() => expect(result.current.status).toBe('denied'))
+    expect(result.current).toMatchObject({ stream: first, hasVideo: false, hasAudio: true })
+    expect(first.tracks[1].stop).not.toHaveBeenCalled()
+    act(() => endTrack(first, 'audio'))
+    expect(result.current).toMatchObject({ status: 'disconnected', hasAudio: false })
   })
 })

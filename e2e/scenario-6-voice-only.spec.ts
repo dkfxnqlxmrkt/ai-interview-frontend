@@ -1,11 +1,19 @@
 // 시나리오 6 (fake 모드, AIS-81): 일반 사용자는 음성으로만 답변하고, 텍스트 직접 입력은 관리자만 쓴다.
-// - 음성 인식 막힘(권한 차단): 타이머 정지 → 다시 시도하면 남은 시간과 인식한 내용을 이어 간다
+// - 음성 인식 막힘(권한 차단): 시간은 계속 흐르고, 다시 연결하면 인식한 내용을 이어 간다
+// - 카메라 끊김: 다시 연결하면 미리보기가 돌아오고, 그동안 음성 인식은 끊기지 않는다
 // - 음성 인식 미지원 브라우저: 일반 사용자는 대기실에서 시작할 수 없고, 관리자는 텍스트로 답변을 제출한다
 // 관리자 계정을 만드는 API가 없어 /users/me 응답의 role만 바꾼다. 서버에서는 일반 계정이다
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { failRecognition, installFakeSpeechRecognition, removeSpeechRecognition, speak } from './support/fake-speech'
-import { isSubmitAnswer, progressLabel, QUESTION_TIMEOUT_MS, startInterview } from './support/interview'
+import {
+  expectCameraPlaying,
+  isSubmitAnswer,
+  progressLabel,
+  QUESTION_TIMEOUT_MS,
+  startInterview,
+} from './support/interview'
+import { endTracks, trackSummary } from './support/media-tracker'
 
 async function actAsAdmin(page: Page) {
   await page.route('**/api/v1/users/me', async (route) => {
@@ -21,7 +29,7 @@ async function remainingSec(page: Page): Promise<number> {
 }
 
 test(
-  '일반 사용자는 텍스트 입력이 없고, 음성 인식이 막히면 타이머가 멈췄다가 다시 시도하면 이어진다',
+  '일반 사용자는 텍스트 입력이 없고, 음성 인식이 막혀도 시간이 흐르며 다시 연결하면 답변을 이어 간다',
   { tag: '@fake' },
   async ({ authedPage: page }) => {
     await page.addInitScript(installFakeSpeechRecognition)
@@ -34,21 +42,19 @@ test(
 
     await speak(page, '막히기 전에 한 말')
     await failRecognition(page, 'not-allowed')
-    const retry = page.getByRole('button', { name: '음성 인식 다시 시도' })
+    const retry = page.getByRole('button', { name: '다시 연결' })
     await expect(retry).toBeVisible()
-    await expect(page.getByText(/권한이 차단되어 답변 시간을 멈췄습니다/)).toBeVisible()
+    await expect(page.getByText(/권한이 차단되었습니다/)).toBeVisible()
     await expect(page.getByLabel('답변 직접 입력')).toHaveCount(0)
     await expect(page.getByRole('button', { name: /답변 제출 후/ })).toBeEnabled()
     await expect(page.getByRole('button', { name: '면접 종료' })).toBeEnabled()
 
-    const stopped = await remainingSec(page)
+    const blockedAt = await remainingSec(page)
     await page.waitForTimeout(3000)
-    expect(await remainingSec(page), '막힌 동안 타이머 정지').toBe(stopped)
+    expect(await remainingSec(page), '막힌 동안에도 시간이 흐른다').toBeLessThan(blockedAt)
 
     await retry.click()
     await expect(retry).toHaveCount(0)
-    await expect.poll(() => remainingSec(page), { message: '재개 후 타이머가 다시 흐른다' }).toBeLessThan(stopped)
-    expect(await remainingSec(page), '처음부터가 아니라 남은 시간부터').toBeGreaterThan(stopped - 10)
 
     await speak(page, '다시 이어서 한 말')
     const answerText = '막히기 전에 한 말 다시 이어서 한 말'
@@ -58,6 +64,35 @@ test(
     const response = await answered
     expect(response.status()).toBe(202)
     expect(response.request().postDataJSON()).toMatchObject({ answerText })
+  },
+)
+
+test(
+  '카메라가 끊기면 다시 연결로 미리보기가 돌아오고, 음성 인식과 답변은 끊기지 않는다',
+  { tag: '@fake' },
+  async ({ authedPage: page }) => {
+    await page.addInitScript(installFakeSpeechRecognition)
+    await page.goto('/setup')
+    const { maxQuestions } = await startInterview(page)
+    await expect(progressLabel(page, 1, maxQuestions)).toBeVisible()
+    await expectCameraPlaying(page)
+    await speak(page, '카메라가 꺼지기 전 답변')
+
+    await endTracks(page, 'video')
+    await expect(page.getByText(/카메라 연결이 끊어졌습니다/)).toBeVisible()
+    await expect(page.getByText('카메라에 접근할 수 없습니다')).toBeVisible()
+    await expect(page.getByText('마이크 연결됨')).toBeVisible()
+    const lostAt = await remainingSec(page)
+
+    await page.getByRole('button', { name: '다시 연결' }).click()
+    await expect(page.getByRole('button', { name: '다시 연결' })).toHaveCount(0)
+    await expectCameraPlaying(page)
+    expect((await trackSummary(page)).live, '카메라·마이크 트랙 2개').toBe(2)
+    await expect.poll(() => remainingSec(page), { message: '시간은 계속 흐른다' }).toBeLessThan(lostAt)
+
+    // 인식이 다시 시작되지 않았으므로 이어 말한 내용이 같은 답변에 붙는다
+    await speak(page, '꺼진 뒤 답변')
+    await expect(page.getByTestId('transcript')).toHaveText('카메라가 꺼지기 전 답변 꺼진 뒤 답변')
   },
 )
 

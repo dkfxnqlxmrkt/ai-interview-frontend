@@ -21,13 +21,35 @@ export function createFakeTrack(kind: 'video' | 'audio'): FakeTrack {
 export type FakeStream = MediaStream & { tracks: FakeTrack[] }
 
 export function createFakeStream(kinds: Array<'video' | 'audio'> = ['video', 'audio']): FakeStream {
-  const tracks = kinds.map(createFakeTrack)
+  return fakeStreamOf(kinds.map(createFakeTrack))
+}
+
+function fakeStreamOf(tracks: FakeTrack[]): FakeStream {
   return {
     tracks,
     getTracks: () => tracks,
     getVideoTracks: () => tracks.filter((t) => t.kind === 'video'),
     getAudioTracks: () => tracks.filter((t) => t.kind === 'audio'),
   } as unknown as FakeStream
+}
+
+/** 장치 분리·권한 회수로 해당 종류 트랙이 끝난 상황 */
+export function endTrack(stream: FakeStream, kind: 'video' | 'audio') {
+  const track = stream.tracks.find((t) => t.kind === kind && t.readyState === 'live')
+  if (!track) throw new Error(`살아 있는 ${kind} 트랙이 없습니다`)
+  Object.assign(track, { readyState: 'ended' })
+  track.dispatchEvent(new Event('ended'))
+}
+
+/** `new MediaStream(tracks)` 가짜 (jsdom에는 없다) */
+export function installMediaStream() {
+  Object.defineProperty(window, 'MediaStream', {
+    configurable: true,
+    writable: true,
+    value: function MediaStream(tracks: FakeTrack[]) {
+      return fakeStreamOf(tracks)
+    },
+  })
 }
 
 export function domError(name: string): DOMException {

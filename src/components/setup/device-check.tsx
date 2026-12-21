@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { CameraFeed, MicLevelBars, MicStatus } from '@/components/media-preview'
 import type { MediaDevicesStatus } from '@/hooks/use-media-devices'
 import type { MediaKind } from '@/hooks/browser-media'
+import { kindsText, lostKinds } from '@/lib/media-labels'
 
 export type DeviceCheckProps = {
   status: MediaDevicesStatus
@@ -18,21 +19,6 @@ export type DeviceCheckProps = {
   audioSuspended: boolean
   onRetry: () => void
   onResumeAudio: () => void
-}
-
-const KIND_LABEL: Record<MediaKind, string> = { video: '카메라', audio: '마이크' }
-
-function kindsText(kinds: readonly MediaKind[]): string {
-  if (kinds.length === 0) return '카메라 또는 마이크'
-  return kinds.map((k) => KIND_LABEL[k]).join('와 ')
-}
-
-/** 끊어진(또는 없는) 장치 종류 */
-function lostKinds(hasVideo: boolean, hasAudio: boolean): MediaKind[] {
-  const kinds: MediaKind[] = []
-  if (!hasVideo) kinds.push('video')
-  if (!hasAudio) kinds.push('audio')
-  return kinds
 }
 
 type Notice = {

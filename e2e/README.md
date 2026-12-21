@@ -83,7 +83,7 @@ fake·outage 모드는 질문이 고정 문장이거나 지식 베이스 본질�
 | --- | --- |
 | `fixtures.ts` | `account`(실행마다 UUID loginId로 가입, 비밀번호 랜덤), `authedPage`(API 로그인 → Refresh Token을 앱 저장소에 주입), 모든 페이지에 getUserMedia 기록기 |
 | `support/fake-speech.ts` | 가짜 `SpeechRecognition`·`webkitSpeechRecognition`(`addInitScript`). `speak()`이 중간·최종 결과를 흘리고 멈춘다. `failRecognition()`은 인식을 오류로 끝내고, `removeSpeechRecognition`은 미지원 브라우저를 흉내 낸다 |
-| `support/media-tracker.ts` | getUserMedia 스트림 기록 → 화면을 떠난 뒤 live 트랙 0 확인 |
+| `support/media-tracker.ts` | getUserMedia 스트림 기록 → 화면을 떠난 뒤 live 트랙 0 확인. `endTracks()`는 장치 분리처럼 트랙을 끝낸다 |
 | `global-setup.ts` | 시작 점검: worker `/health/llm`이 `E2E_LLM_MODE` 기대값과 같은지 |
 | `support/llm-mode.ts` | 모드 정의, `/health/llm` 기대값, worker 기동 명령, 모드별 대기 한도, 제외 태그 |
 | `support/interview.ts` | 대기실 카메라 재생 확인, 세션 생성(`startInterview`), 질문 표시 확인, 가짜 STT로 모든 문항 답변·종료(`answerAllQuestions`) |
@@ -94,7 +94,7 @@ fake·outage 모드는 질문이 고정 문장이거나 지식 베이스 본질�
 | `scenario-3-llm-outage.spec.ts` | (`@outage`) 같은 면접 루프에서 모든 문항이 MAIN(꼬리 질문 차례에 배지 없음) → 종료 → 세션 `FAILED`(폴링 한도 120초)·문항 `FAILED` → SSE `REPORT_FAILED` 알림·실패 안내 → 재분석 → `ANALYZING` |
 | `scenario-4-history-notifications.spec.ts` | 이력·리포트 접근·알림 (아래 "이력·알림 검사") |
 | `scenario-5-profile.spec.ts` | (모든 모드) 마이페이지 내 프로필 조회·수정·중복 전화번호 (아래 "프로필 검사") |
-| `scenario-6-voice-only.spec.ts` | (`@fake`) 일반 사용자: 텍스트 입력 없음, 음성 인식 막힘 → 타이머 정지 → 다시 시도 → 남은 시간·인식 내용 유지 / 미지원 브라우저의 대기실 차단 / 관리자(`/users/me` 응답의 `role`만 `ROLE_ADMIN`으로 바꿈): 미지원 브라우저에서 시작해 텍스트로 답변 제출 |
+| `scenario-6-voice-only.spec.ts` | (`@fake`) 일반 사용자: 텍스트 입력 없음, 음성 인식 막힘 → 시간은 계속 흐름 → 다시 연결 → 인식 내용 유지 / 카메라 끊김 → 다시 연결 → 미리보기 복구, 음성 인식 유지 / 미지원 브라우저의 대기실 차단 / 관리자(`/users/me` 응답의 `role`만 `ROLE_ADMIN`으로 바꿈): 미지원 브라우저에서 시작해 텍스트로 답변 제출 |
 | `real-stt/` | 실제 음성 인식 (아래) |
 
 - 가짜 장치: `--use-fake-device-for-media-stream`, `--use-fake-ui-for-media-stream`, 권한 `camera`·`microphone` 허용, `--autoplay-policy=no-user-gesture-required`(마이크 레벨 AudioContext).
