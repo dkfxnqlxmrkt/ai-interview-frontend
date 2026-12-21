@@ -21,7 +21,7 @@ gitops `local-fake`·`local-outage` 오버레이를 배포한 k3d를 대상으�
 
 ```bash
 kubectl -n app port-forward svc/worker 18000:8000   # worker는 Ingress에 없다. 다른 터미널에서 띄워 둔다
-E2E_BASE_URL=http://app.localhost:8081 E2E_API_BASE_URL=http://api.localhost:8081 E2E_WORKER_BASE_URL=http://127.0.0.1:18000 npm run test:e2e
+E2E_BASE_URL=http://app.localhost:8081 E2E_API_BASE_URL=http://localhost:8081 E2E_WORKER_BASE_URL=http://127.0.0.1:18000 npm run test:e2e
 ```
 
 - outage 모드는 gitops `k8s/overlays/local-outage`를 적용한 상태에서 같은 환경변수로 `npm run test:e2e:outage`를 돌린다.
@@ -34,8 +34,8 @@ E2E 이미지(`Dockerfile.e2e`, 빌드는 [docs/docker.md](../docs/docker.md) "E
 ```bash
 kubectl -n app port-forward svc/worker 18000:8000   # 다른 터미널
 docker run --rm --network host \
-  --add-host app.localhost:127.0.0.1 --add-host api.localhost:127.0.0.1 \
-  -e E2E_BASE_URL=http://app.localhost:8081 -e E2E_API_BASE_URL=http://api.localhost:8081 \
+  --add-host app.localhost:127.0.0.1 \
+  -e E2E_BASE_URL=http://app.localhost:8081 -e E2E_API_BASE_URL=http://localhost:8081 \
   -e E2E_WORKER_BASE_URL=http://127.0.0.1:18000 \
   ghcr.io/dkfxnqlxmrkt/ai-interview-frontend-e2e:develop
 ```
