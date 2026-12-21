@@ -8,6 +8,8 @@ import type {
 
 export class FakeSpeechRecognition implements SpeechRecognitionLike {
   static instances: FakeSpeechRecognition[] = []
+  /** true면 start()해도 onstart를 부르지 않는다 (권한 팝업이 떠 있는 상황) */
+  static holdStart = false
 
   lang = ''
   continuous = false
@@ -25,7 +27,7 @@ export class FakeSpeechRecognition implements SpeechRecognitionLike {
 
   start = vi.fn(() => {
     this.running = true
-    this.onstart?.()
+    if (!FakeSpeechRecognition.holdStart) this.onstart?.()
   })
 
   stop = vi.fn(() => {
@@ -63,6 +65,7 @@ export function latestRecognition(): FakeSpeechRecognition {
 
 export function installSpeechRecognition() {
   FakeSpeechRecognition.instances = []
+  FakeSpeechRecognition.holdStart = false
   Object.defineProperty(window, 'SpeechRecognition', {
     configurable: true,
     writable: true,
@@ -72,6 +75,7 @@ export function installSpeechRecognition() {
 
 export function uninstallSpeechRecognition() {
   FakeSpeechRecognition.instances = []
+  FakeSpeechRecognition.holdStart = false
   Reflect.deleteProperty(window, 'SpeechRecognition')
   Reflect.deleteProperty(window, 'webkitSpeechRecognition')
 }

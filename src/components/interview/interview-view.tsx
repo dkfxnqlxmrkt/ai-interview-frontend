@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router'
 import { AlertTriangle, Loader2, RotateCcw, Timer } from 'lucide-react'
 import { errorMessage, isApiError, isRetryable } from '@/api/errors'
 import type { CreateSessionResponse } from '@/api/types'
+import { useAuth } from '@/auth/auth-context'
 import { CameraFeed, MicLevelBars, MicStatus } from '@/components/media-preview'
 import { AnswerPanel, type InputMode } from '@/components/interview/answer-panel'
 import { QuestionCard } from '@/components/interview/question-card'
@@ -27,7 +28,7 @@ function formatTime(seconds: number) {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
 }
 
-/** 음성 입력을 쓸 수 없는 STT 상태 → 텍스트 입력 폴백 */
+/** 음성 입력을 쓸 수 없는 STT 상태. 관리자는 텍스트 입력으로 전환하고, 일반 사용자는 타이머를 멈추고 재시도를 안내한다 */
 const VOICE_BLOCKED: readonly SpeechRecognitionStatus[] = ['unsupported', 'denied', 'no-microphone', 'error']
 
 export function InterviewView({ sessionId, handoff }: { sessionId: number; handoff: CreateSessionResponse }) {
@@ -35,6 +36,8 @@ export function InterviewView({ sessionId, handoff }: { sessionId: number; hando
   const { question, phase, maxQuestions } = loop
   const qaLogId = question.qaLogId
   const answering = phase.kind === 'answering'
+  // 텍스트 직접 입력은 관리자의 테스트 용도다 (5-1 화면 설계서 3-3)
+  const isAdmin = useAuth().user?.role === 'ROLE_ADMIN'
 
   const media = useMediaDevices()
   const audio = useAudioLevel(media.stream)
@@ -46,7 +49,9 @@ export function InterviewView({ sessionId, handoff }: { sessionId: number; hando
   const [text, setText] = useState<{ key: number; value: string } | null>(null)
   const textAnswer = text !== null && text.key === qaLogId ? text.value : speech.finalText
   const voiceBlocked = VOICE_BLOCKED.includes(speech.status)
-  const mode: InputMode = voiceBlocked ? 'text' : preferredMode
+  const mode: InputMode = isAdmin && voiceBlocked ? 'text' : preferredMode
+  // 일반 사용자는 음성 인식이 막힌 때부터 실제로 재개될 때까지 제한 시간과 침묵 감지를 멈춘다
+  const paused = !isAdmin && (voiceBlocked || speech.resuming)
   const currentAnswer = mode === 'voice' ? speech.transcript : textAnswer
 
   const canFinish = answering || phase.kind === 'failed'
@@ -60,7 +65,7 @@ export function InterviewView({ sessionId, handoff }: { sessionId: number; hando
   const timer = useAnswerTimer({
     resetKey: qaLogId,
     limitSec: ANSWER_TIME_LIMIT_SEC,
-    running: answering,
+    running: answering && !paused,
     // 제한 시간 만료: 지금까지의 답변(없으면 빈 문자열)을 제출한다
     onExpire: () => loop.submit(currentAnswer, ANSWER_TIME_LIMIT_SEC),
   })
@@ -68,7 +73,7 @@ export function InterviewView({ sessionId, handoff }: { sessionId: number; hando
   const silence = useSilenceDetector({
     activity: speech.transcript,
     // 확인창이 떠 있는 동안은 멈추고, 닫으면 처음부터 다시 센다 (제한 시간은 계속 흐른다)
-    enabled: answering && !finishOpen && !skipOpen && mode === 'voice' && speech.transcript.trim() !== '',
+    enabled: answering && !paused && !finishOpen && !skipOpen && mode === 'voice' && speech.transcript.trim() !== '',
     timeoutSec: SILENCE_TIMEOUT_SEC,
     onSilence: () => loop.submit(speech.transcript, timer.getElapsedSec()),
   })
@@ -102,7 +107,7 @@ export function InterviewView({ sessionId, handoff }: { sessionId: number; hando
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-6">
-      <SpeechBanner status={speech.status} onRetry={retrySpeech} />
+      <SpeechBanner status={speech.status} isAdmin={isAdmin} onRetry={retrySpeech} />
 
       <div className="flex flex-wrap items-center gap-3 rounded-2xl border bg-card px-4 py-3">
         <div className="flex items-center gap-3">
@@ -176,6 +181,7 @@ export function InterviewView({ sessionId, handoff }: { sessionId: number; hando
           />
           <AnswerPanel
             mode={mode}
+            modeSelectable={isAdmin}
             onModeChange={setPreferredMode}
             voiceDisabled={voiceBlocked}
             listening={speech.status === 'listening'}
@@ -231,26 +237,42 @@ function loadingLabelOf(phase: InterviewPhase): string | null {
   }
 }
 
-const SPEECH_BANNER: Partial<Record<SpeechRecognitionStatus, { text: string; retry: boolean }>> = {
+const SPEECH_BANNER: Partial<Record<SpeechRecognitionStatus, { text: string; adminText: string; retry: boolean }>> = {
   unsupported: {
-    text: '현재 브라우저는 음성 인식(Web Speech API)을 지원하지 않습니다. 텍스트 직접 입력 모드로 자동 전환되었습니다. 음성 답변을 원하시면 최신 Chrome 브라우저를 이용해 주세요.',
+    text: '현재 브라우저는 음성 인식(Web Speech API)을 지원하지 않아 답변 시간을 멈췄습니다. 최신 Chrome 브라우저를 이용해 주세요.',
+    adminText:
+      '현재 브라우저는 음성 인식(Web Speech API)을 지원하지 않습니다. 텍스트 직접 입력 모드로 자동 전환되었습니다. 음성 답변을 원하시면 최신 Chrome 브라우저를 이용해 주세요.',
     retry: false,
   },
   denied: {
-    text: '마이크(음성 인식) 권한이 차단되어 텍스트 직접 입력 모드로 전환되었습니다. 브라우저 주소창의 사이트 설정에서 마이크를 허용한 뒤 다시 시도해 주세요.',
+    text: '마이크(음성 인식) 권한이 차단되어 답변 시간을 멈췄습니다. 브라우저 주소창의 사이트 설정에서 마이크를 허용한 뒤 다시 시도해 주세요.',
+    adminText:
+      '마이크(음성 인식) 권한이 차단되어 텍스트 직접 입력 모드로 전환되었습니다. 브라우저 주소창의 사이트 설정에서 마이크를 허용한 뒤 다시 시도해 주세요.',
     retry: true,
   },
   'no-microphone': {
-    text: '마이크를 사용할 수 없어 텍스트 직접 입력 모드로 전환되었습니다. 마이크 연결을 확인한 뒤 다시 시도해 주세요.',
+    text: '마이크를 사용할 수 없어 답변 시간을 멈췄습니다. 마이크 연결을 확인한 뒤 다시 시도해 주세요.',
+    adminText:
+      '마이크를 사용할 수 없어 텍스트 직접 입력 모드로 전환되었습니다. 마이크 연결을 확인한 뒤 다시 시도해 주세요.',
     retry: true,
   },
   error: {
-    text: '음성 인식을 계속할 수 없어 텍스트 직접 입력 모드로 전환되었습니다. 네트워크 상태를 확인한 뒤 다시 시도해 주세요.',
+    text: '음성 인식을 계속할 수 없어 답변 시간을 멈췄습니다. 네트워크 상태를 확인한 뒤 다시 시도해 주세요.',
+    adminText:
+      '음성 인식을 계속할 수 없어 텍스트 직접 입력 모드로 전환되었습니다. 네트워크 상태를 확인한 뒤 다시 시도해 주세요.',
     retry: true,
   },
 }
 
-function SpeechBanner({ status, onRetry }: { status: SpeechRecognitionStatus; onRetry: () => void }) {
+function SpeechBanner({
+  status,
+  isAdmin,
+  onRetry,
+}: {
+  status: SpeechRecognitionStatus
+  isAdmin: boolean
+  onRetry: () => void
+}) {
   const banner = SPEECH_BANNER[status]
   if (!banner) return null
   return (
@@ -259,7 +281,7 @@ function SpeechBanner({ status, onRetry }: { status: SpeechRecognitionStatus; on
       className="flex flex-wrap items-start gap-2.5 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive"
     >
       <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-      <p className="flex-1 leading-relaxed">{banner.text}</p>
+      <p className="flex-1 leading-relaxed">{isAdmin ? banner.adminText : banner.text}</p>
       {banner.retry && (
         <Button variant="outline" size="sm" onClick={onRetry}>
           <RotateCcw aria-hidden="true" />

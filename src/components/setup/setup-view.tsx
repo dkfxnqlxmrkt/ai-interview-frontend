@@ -5,10 +5,12 @@ import { hasErrorCode, isApiError, errorMessage } from '@/api/errors'
 import { createSession } from '@/api/interviews'
 import { saveSessionHandoff } from '@/api/session-handoff'
 import type { Experience, Occupation } from '@/api/types'
+import { useAuth } from '@/auth/auth-context'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { DeviceCheck } from '@/components/setup/device-check'
+import { isSpeechRecognitionSupported } from '@/hooks/speech-recognition'
 import { useAudioLevel } from '@/hooks/use-audio-level'
 import { useMediaDevices } from '@/hooks/use-media-devices'
 import { EXPERIENCE_LABEL, EXPERIENCE_OPTIONS, OCCUPATION_LABEL, OCCUPATION_OPTIONS } from '@/lib/interview-labels'
@@ -49,7 +51,9 @@ export function SetupView() {
   }, [])
 
   const devicesReady = media.status === 'ready' && media.hasVideo && media.hasAudio
-  const canStart = devicesReady && occupation !== null && !starting
+  // 일반 사용자는 음성으로만 답변하므로 미지원 브라우저면 시작을 막는다. 관리자는 텍스트로 답변할 수 있다
+  const speechBlocked = useAuth().user?.role !== 'ROLE_ADMIN' && !isSpeechRecognitionSupported()
+  const canStart = devicesReady && !speechBlocked && occupation !== null && !starting
 
   async function start() {
     if (!canStart || occupation === null || inFlightRef.current) return
@@ -72,6 +76,7 @@ export function SetupView() {
   const traceId = isApiError(createError) ? createError.traceId : null
 
   function startHint(): string | null {
+    if (speechBlocked) return '음성 인식을 지원하는 최신 Chrome 브라우저에서 시작할 수 있습니다.'
     if (occupation === null) return '희망 직무를 선택해 주세요.'
     if (!devicesReady) return '카메라와 마이크가 연결되어야 면접을 시작할 수 있습니다.'
     return null
@@ -90,6 +95,16 @@ export function SetupView() {
           희망 직무와 경력을 선택하고, 카메라와 마이크가 정상적으로 동작하는지 확인해 주세요.
         </p>
       </div>
+
+      {speechBlocked && (
+        <Alert variant="destructive">
+          <AlertTriangle aria-hidden="true" />
+          <AlertTitle>음성 인식을 지원하지 않는 브라우저입니다</AlertTitle>
+          <AlertDescription>
+            면접 답변은 음성으로만 할 수 있습니다. 최신 Chrome 브라우저로 다시 접속해 주세요.
+          </AlertDescription>
+        </Alert>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-5">
         <Card className="lg:col-span-3">

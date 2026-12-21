@@ -6,6 +6,7 @@ import { loadSessionHandoff } from '@/api/session-handoff'
 import { routes } from '@/routes'
 import { createFakeStream, domError, installMediaDevices } from '@/test/media'
 import { errorResponse, http, HttpResponse, server, sessionResponse, signInAsUser, url } from '@/test/server'
+import { installSpeechRecognition, uninstallSpeechRecognition } from '@/test/speech'
 
 function renderSetup() {
   const router = createMemoryRouter(routes, { initialEntries: ['/setup'] })
@@ -18,7 +19,31 @@ const startButton = () => screen.getByRole('button', { name: /모의 면접 시�
 const retryStartButton = () => screen.getByRole('button', { name: '다시 시도' })
 
 describe('대기실 (/setup)', () => {
-  beforeEach(() => signInAsUser())
+  beforeEach(() => {
+    signInAsUser()
+    installSpeechRecognition()
+  })
+
+  it('음성 인식 미지원 브라우저면 일반 사용자는 시작할 수 없고 Chrome을 안내한다', async () => {
+    uninstallSpeechRecognition()
+    installMediaDevices(vi.fn().mockResolvedValue(createFakeStream()))
+    renderSetup()
+    expect(await screen.findByText('음성 인식을 지원하지 않는 브라우저입니다')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('radio', { name: /정보통신/ }))
+    await screen.findByText(/막대가 움직이면 정상/)
+    expect(startButton()).toBeDisabled()
+    expect(startButton()).toHaveAccessibleDescription(/최신 Chrome/)
+  })
+
+  it('음성 인식 미지원 브라우저여도 관리자는 시작할 수 있다', async () => {
+    uninstallSpeechRecognition()
+    signInAsUser('ROLE_ADMIN')
+    installMediaDevices(vi.fn().mockResolvedValue(createFakeStream()))
+    renderSetup()
+    await userEvent.click(await screen.findByRole('radio', { name: /정보통신/ }))
+    await waitFor(() => expect(startButton()).toBeEnabled())
+    expect(screen.queryByText('음성 인식을 지원하지 않는 브라우저입니다')).not.toBeInTheDocument()
+  })
 
   it('직군 7개를 선택지로 보여준다', async () => {
     installMediaDevices(vi.fn().mockResolvedValue(createFakeStream()))

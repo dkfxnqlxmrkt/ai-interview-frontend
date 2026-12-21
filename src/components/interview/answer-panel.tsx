@@ -9,6 +9,8 @@ export type InputMode = 'voice' | 'text'
 
 type Props = {
   mode: InputMode
+  /** 음성/텍스트 전환 탭을 보여줄지 (관리자 전용) */
+  modeSelectable: boolean
   onModeChange: (mode: InputMode) => void
   voiceDisabled: boolean
   /** 음성 인식이 실제로 동작 중인지 */
@@ -30,24 +32,26 @@ type Props = {
 }
 
 export function AnswerPanel(props: Props) {
-  const { mode, onModeChange, voiceDisabled, disabled, submitting, isLast, onSubmit } = props
+  const { mode, modeSelectable, onModeChange, voiceDisabled, disabled, submitting, isLast, onSubmit } = props
 
   return (
     <div className="flex flex-col gap-4 rounded-2xl border bg-card p-4 md:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-sm font-medium">내 답변</h2>
-        <Tabs value={mode} onValueChange={(v) => onModeChange(v as InputMode)}>
-          <TabsList>
-            <TabsTrigger value="voice" disabled={voiceDisabled}>
-              <Mic aria-hidden="true" />
-              음성 입력
-            </TabsTrigger>
-            <TabsTrigger value="text">
-              <Keyboard aria-hidden="true" />
-              텍스트 직접 입력
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
+        {modeSelectable && (
+          <Tabs value={mode} onValueChange={(v) => onModeChange(v as InputMode)}>
+            <TabsList>
+              <TabsTrigger value="voice" disabled={voiceDisabled}>
+                <Mic aria-hidden="true" />
+                음성 입력
+              </TabsTrigger>
+              <TabsTrigger value="text">
+                <Keyboard aria-hidden="true" />
+                텍스트 직접 입력
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+        )}
       </div>
 
       {mode === 'voice' ? <VoiceAnswer {...props} /> : <TextAnswer {...props} />}

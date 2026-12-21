@@ -10,6 +10,7 @@ type FakeRecognition = {
   interimResults: boolean
   running: boolean
   emit: (transcript: string, isFinal: boolean) => void
+  fail: (error: string) => void
 }
 
 type FakeSpeechWindow = Window & {
@@ -68,6 +69,12 @@ export function installFakeSpeechRecognition() {
       this.onresult?.({ resultIndex: index, results })
     }
 
+    /** 오류 이벤트 뒤 인식이 끝난다 (예: not-allowed) */
+    fail(error: string) {
+      this.onerror?.({ error })
+      this.finish()
+    }
+
     private finish() {
       if (!this.running) return
       this.running = false
@@ -82,6 +89,19 @@ export function installFakeSpeechRecognition() {
     instances,
     active: () => instances.filter((r) => r.running).at(-1) ?? null,
   }
+}
+
+/** 음성 인식 API가 없는 브라우저를 흉내 낸다. page.addInitScript로 주입한다 */
+export function removeSpeechRecognition() {
+  const w = window as unknown as Record<string, unknown>
+  w.SpeechRecognition = undefined
+  w.webkitSpeechRecognition = undefined
+}
+
+/** 듣고 있는 인식을 오류로 끝낸다 (not-allowed: 권한 차단) */
+export async function failRecognition(page: Page, error: string) {
+  await waitForListening(page)
+  await page.evaluate((e) => (window as FakeSpeechWindow).__fakeStt?.active()?.fail(e), error)
 }
 
 /** 듣고 있는 인스턴스가 생길 때까지 기다린다 (답변 단계 진입) */
