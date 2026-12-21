@@ -9,8 +9,10 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 | 3-2 REST·SSE API | 38830092 | [3-2. REST·SSE API 명세](https://dkfxnqlxmrkt.atlassian.net/wiki/spaces/AIS/pages/38830092/3-2.+REST+SSE+API) |
 | 5-1 화면 설계서 | 39976964 | [5-1. 화면 구조 및 프로토타입 설계서 (UI/UX)](https://dkfxnqlxmrkt.atlassian.net/wiki/spaces/AIS/pages/39976964/5-1.+UI+UX) |
 
-마지막 동기화: 2026-12-21 (1-1 v6, 2-3 v1, 3-2 v18, 5-1 v5)
+마지막 동기화: 2026-12-21 (1-1 v6, 2-3 v1, 3-2 v19, 5-1 v8)
 
+- 3-2 v19 메시지: "AIS-82: 이어하기(maxQuestions·answerRemainingSec), 24시간 경과 상태 ABANDONED 추가"
+- 5-1 v8 메시지: "AIS-82: 중단된 면접 이어하기, 서버 기준 답변 시간, 중단됨 표시 추가"
 - 3-2 v18 메시지: "AIS-80: 세션 상태 NO_ANSWER(답변 없이 종료) 추가, NO_ANSWER_SUBMITTED 제거"
 - 5-1 v5 메시지: "AIS-80: 종료·빈 답변 확인창, 침묵 8초, 답변 없이 종료된 면접 화면"
 - 3-2 v15 메시지: "AIS-60: 내 프로필 응답에 oauthConnections 추가"
@@ -23,7 +25,7 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 | ID | 프론트 관련 내용 |
 | --- | --- |
 | FR-01 | 일반 회원가입·로그인(JWT), Google OAuth 2.0 소셜 로그인 |
-| FR-02 | 직무·경력별 세션 생성, 상태(`IN_PROGRESS`/`ANALYZING`/`COMPLETED`/`FAILED`/`NO_ANSWER`)·이력, `getUserMedia` 로컬 화상, `Web Speech API` STT |
+| FR-02 | 직무·경력별 세션 생성, 상태(`IN_PROGRESS`/`ANALYZING`/`COMPLETED`/`FAILED`/`NO_ANSWER`/`ABANDONED`)·이력, `getUserMedia` 로컬 화상, `Web Speech API` STT |
 | FR-03 | RAG 기반 본질문 + 직전 답변 기반 꼬리 질문 |
 | FR-04 | 면접 중에는 피드백을 노출하지 않음(실전 모드), 답변은 비동기 채점 |
 | FR-05 | 종료 시 종합 리포트(총점·강약점·문항별 피드백·총평) |
@@ -106,11 +108,11 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 | 404 | `QA_LOG_NOT_FOUND` | `qaLogId`가 그 세션 문항이 아님 | |
 | 405 | `METHOD_NOT_ALLOWED` | | |
 | 409 | `DUPLICATE_LOGIN_ID`, `DUPLICATE_EMAIL`, `DUPLICATE_PHONE_NUMBER` | 회원가입·프로필 중복 | 필드 에러로 표시 |
-| 409 | `INVALID_SESSION_STATUS` | 현재 세션 상태에서 불가 (진행 중 아닌 세션에 답변·다음 질문, `COMPLETED`·`NO_ANSWER` 세션 종료) | 세션 상태 재조회 후 안내 |
+| 409 | `INVALID_SESSION_STATUS` | 현재 세션 상태에서 불가 (진행 중 아닌 세션에 답변·다음 질문, `COMPLETED`·`NO_ANSWER`·`ABANDONED` 세션 종료) | 세션 상태 재조회 후 안내 |
 | 409 | `ANSWER_ALREADY_SUBMITTED` | 이미 답변한 문항 | 중복 제출로 보고 다음 단계로 진행 |
 | 409 | `PREVIOUS_ANSWER_REQUIRED` | 마지막 문항 미답변 상태로 다음 질문 요청 | |
 | 409 | `QUESTION_LIMIT_REACHED` | `maxQuestions` 도달 | 종료(`finish`)로 |
-| 409 | `REPORT_NOT_READY` | 리포트 미생성 (`IN_PROGRESS`/`ANALYZING`/`FAILED`) 또는 리포트를 만들지 않는 세션 (`NO_ANSWER`) | 분석 대기·실패·답변 없음 화면 |
+| 409 | `REPORT_NOT_READY` | 리포트 미생성 (`IN_PROGRESS`/`ANALYZING`/`FAILED`) 또는 리포트를 만들지 않는 세션 (`NO_ANSWER`/`ABANDONED`) | 분석 대기·실패·답변 없음·중단됨 화면 |
 | 423 | `ACCOUNT_LOCKED` | 일반 로그인 5회 연속 실패로 잠김 (30분 후 자동 해제) | 잠금 안내 |
 | 500 | `INTERNAL_ERROR` | | 재시도 안내 |
 | 503 | `AI_WORKER_UNAVAILABLE` | AI Worker 연결 실패·오류 (세션 생성·다음 질문) | 재시도 안내 (자동 무한 재시도 금지) |
@@ -250,9 +252,11 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
   "sessionId": 1024,
   "occupation": "ICT",
   "experience": "EXPERIENCED",
-  "status": "ANALYZING",
+  "status": "IN_PROGRESS",
+  "maxQuestions": 5,
+  "answerRemainingSec": 47,
   "createdAt": "2026-12-03T11:20:00",
-  "finishedAt": "2026-12-03T11:40:00",
+  "finishedAt": null,
   "completedAt": null,
   "qaLogs": [
     {
@@ -260,9 +264,9 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
       "step": 1,
       "questionType": "MAIN",
       "questionText": "...",
-      "answerText": "...",
-      "answerTimeSec": 62,
-      "analysisStatus": "COMPLETED",
+      "answerText": null,
+      "answerTimeSec": 0,
+      "analysisStatus": "PENDING",
       "score": null,
       "aiFeedback": null
     }
@@ -271,7 +275,9 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 ```
 
 - 시각 필드(`createdAt`, `finishedAt`, `completedAt`)는 오프셋 없는 `LocalDateTime` 문자열. `finishedAt`·`completedAt`은 nullable
-- `answerText`·`answerTimeSec`: 미답변 문항이면 `null`일 수 있음 (계약에 명시는 없음)
+- `maxQuestions`: 세션당 최대 문항 수. 모든 상태에서 정수
+- `answerRemainingSec`: number | null. 현재 문항(마지막 문항이며 `answerText`가 `null`)의 남은 답변 시간(초, 0 이상의 정수, 끝났으면 `0`). `IN_PROGRESS`가 아니거나 마지막 문항에 이미 답변했으면 `null`
+- 미답변 문항이면 `answerText`는 `null`, `answerTimeSec`는 `0`
 - `analysisStatus`: 문항 분석 상태 (`PENDING`/`ANALYZING`/`COMPLETED`/`SKIPPED` 등, 2-3 문서 2-5 기준)
 - `score`·`aiFeedback`: 세션이 `COMPLETED` 되기 전에는 항상 `null` (실전 모드)
 
@@ -282,6 +288,8 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 - **다음 질문 검사 순서:** `IN_PROGRESS` 아님 → `409 INVALID_SESSION_STATUS` / 최대 문항 도달 → `409 QUESTION_LIMIT_REACHED` / 마지막 문항 미답변 → `409 PREVIOUS_ANSWER_REQUIRED`
 - **답변:** 세션에 없는 `qaLogId` → `404 QA_LOG_NOT_FOUND`, 이미 답변 → `409 ANSWER_ALREADY_SUBMITTED`, 진행 중 아님 → `409 INVALID_SESSION_STATUS`
 - **종료:** 미답변 문항은 `SKIPPED`(분석 제외). 내용이 있는 답변이 하나라도 있으면 `ANALYZING`(빈 답변은 무응답으로 분석 대상). 하나도 없으면(빈 문자열·공백만 제출, 제출 0개 포함) `NO_ANSWER`로 끝나고 리포트·알림이 없다
+- **답변 시간:** 문항당 90초를 서버가 문항을 저장한 시각부터 센다. 새로고침하거나 나가 있는 동안에도 흐른다. 시간이 지난 답변도 서버는 받는다
+- **이어하기·중단:** 시작 후 24시간까지 이어할 수 있다. 그때까지 종료하지 않은 `IN_PROGRESS`는 `ABANDONED`로 응답한다(서버가 조회 시점에 계산). 답변·다음 질문·종료는 `409 INVALID_SESSION_STATUS`, 리포트 없음
 - **소유권:** 다른 사용자 세션은 `404 SESSION_NOT_FOUND`
 - **AI Worker 장애:** 세션 생성·다음 질문에서 `503 AI_WORKER_UNAVAILABLE` / `504 AI_WORKER_TIMEOUT`, 이때 저장 안 됨
 
@@ -297,11 +305,12 @@ IN_PROGRESS ──finish──▶ ANALYZING ──리포트 생성──▶ COMP
                          FAILED ──리포트가 늦게 성공──▶ COMPLETED
 
 IN_PROGRESS ──finish(내용이 있는 답변 없음)──▶ NO_ANSWER (최종)
+IN_PROGRESS ──시작 후 24시간 경과──▶ ABANDONED (최종)
 ```
 
 - `ANALYZING`에서 `finish` 재호출: `finishedAt`부터 1분(`app.interview.reanalysis-interval`)이 지났을 때만 재발행 (그 전에는 `202`지만 재발행 안 함)
 - `FAILED`에서 `finish` 재호출 → `ANALYZING` (재분석)
-- `COMPLETED`·`NO_ANSWER`에서 `finish` → `409 INVALID_SESSION_STATUS`
+- `COMPLETED`·`NO_ANSWER`·`ABANDONED`에서 `finish` → `409 INVALID_SESSION_STATUS`
 - 화면 상태는 **서버 응답 기준으로만** 바꾼다.
 
 문항 (`analysisStatus`): 답변 전 → 답변 저장 후 채점 `ANALYZING` → `COMPLETED`. 종료 시 미답변 문항은 `SKIPPED`.
@@ -414,7 +423,7 @@ IN_PROGRESS ──finish(내용이 있는 답변 없음)──▶ NO_ANSWER (최
 | `/login` | 로그인 / 회원가입 | `GET /oauth2/authorization/google`, `POST /auth/login`, `/signup`, `/refresh` |
 | `/oauth2/callback` | (화면 없음) OAuth 코드 교환 | `POST /auth/oauth2/token` (3-2 문서 1-2. 5-1 IA 표에는 없음) |
 | `/setup` | 면접 설정·장비 점검 | `POST /interviews/sessions` |
-| `/interview/:sessionId` | 실시간 모의 면접 | `.../answers`, `.../questions/next`, `.../finish` |
+| `/interview/:sessionId` | 실시간 모의 면접 | `GET .../sessions/{id}`, `.../answers`, `.../questions/next`, `.../finish` |
 | `/report/:sessionId` | 분석 대기·코칭 리포트 | `GET .../sessions/{id}`, `GET .../report`, SSE |
 | `/history` | 마이페이지·면접 이력 | `GET /interviews/sessions`, `GET`/`PATCH /users/me` |
 
@@ -432,12 +441,17 @@ IN_PROGRESS ──finish(내용이 있는 답변 없음)──▶ NO_ANSWER (최
 - 미디어 점검: `getUserMedia` 웹캠 미리보기 + 실시간 마이크 입력 레벨 미터
 - 예외: 카메라·마이크 권한 거부 → 브라우저 권한 허용 가이드 경고 배너 + **면접 시작하기** 비활성화. (CLAUDE.md 규칙: 미지원·장치 없음도 처리)
 - `Web Speech API` 미지원 브라우저: 시작 버튼 비활성화 + 최신 Chrome 안내. `ROLE_ADMIN`은 이 이유만으로는 막지 않음
-- 시작: `POST /interviews/sessions` → 첫 질문·`maxQuestions`를 가지고 `/interview/:sessionId`로 이동. `503`/`504`는 재시도 안내
+- 시작: `POST /interviews/sessions` → `/interview/:sessionId`로 이동(면접 화면이 세션 상세를 다시 조회). `503`/`504`는 재시도 안내
 - 화면을 떠날 때 미디어 트랙 정리
 
 ### `/interview/:sessionId` (5-1 문서 3-3)
 - 실전 모드: 점수·AI 피드백 일절 노출 금지
 - `Q1 ~ Q{maxQuestions}` 진행 배지, 문항별 **90초** 타이머(임박 시 빨간색). 최대 문항 전에도 종료 가능
+- 진입·새로고침·이어하기: 항상 세션 상세로 현재 문항과 남은 시간(`answerRemainingSec`)을 정하고 카메라·마이크를 다시 요청
+  - 남은 시간 0: 보관한 답변(없으면 빈 답변)을 바로 제출하고 다음 질문으로
+  - 마지막 문항에 이미 답변: 다음 질문 요청. 최대 문항까지 답변했으면 종료하고 리포트로
+  - 인식한 답변은 문항별로 `sessionStorage`에 보관해 새로고침 뒤 이어 붙이고 제출에 성공하면 지움
+  - 진행 중이 아니면 상태에 맞는 안내(중단됨·이미 종료됨)
 - 질문 카드: `questionType === "FOLLOW_UP"`이면 `[꼬리 질문]` 배지
 - 답변 `202` 후 다음 질문 요청 중 *"다음 질문 생성 중"* 로딩
 - STT: `Web Speech API` 한국어 실시간 자막, 마지막 발화 뒤 **8초 무음**이면 자동 제출. 마지막 3초는 카운트다운(취소 버튼). 아직 말하지 않았으면 동작하지 않음
@@ -452,17 +466,18 @@ IN_PROGRESS ──finish(내용이 있는 답변 없음)──▶ NO_ANSWER (최
 - `COMPLETED`: 종합 점수(100점 만점), 범주 4개 점수, AI 총평, 강점·개선 영역 카드 / 하단 문항별 내 답변·AI 피드백·모범 답안 핵심 포인트 아코디언
 - `FAILED`: 실패 안내 + **다시 분석하기**(`POST .../finish` 재호출 → `ANALYZING`) + 목록 이동. 분석이 10분 넘게 안 끝나도 `FAILED`
 - `NO_ANSWER`: *"답변이 없어 종료됨"* 안내 + 새 면접 시작·목록 이동. 다시 분석하기 없음
+- `ABANDONED`: 24시간 안에 끝내지 않아 이어할 수 없고 리포트도 없다는 안내 + 새 면접 시작·목록 이동. 다시 분석하기 없음
 
 ### `/history` (5-1 문서 3-5)
 - 내 프로필: 이름·이메일·소셜 연동 정보 조회·수정 (`GET`/`PATCH /users/me`)
-- 응시 이력 행: 응시일(`createdAt`), 직무, 경력, 상태 배지(5종, `NO_ANSWER`는 "답변이 없어 종료됨"), 종합 점수(`totalScore`, null이면 `-`). 클릭 시 `/report/:sessionId`
+- 응시 이력 행: 응시일(`createdAt`), 직무, 경력, 상태 배지(6종, `NO_ANSWER`는 "답변이 없어 종료됨", `ABANDONED`는 "중단됨"), 종합 점수(`totalScore`, null이면 `-`). 클릭 시 `/report/:sessionId`. `IN_PROGRESS`는 *"시작 후 24시간 안에 이어할 수 있어요"* 안내 + `/interview/:sessionId`로 이동
 - Empty: 안내 문구 + `첫 모의 면접 시작하기(/setup)` CTA
 
 ---
 
 ## 7. 프론트 타이밍 규칙 (2-3 문서 2장·4장)
 
-1. **세션 생성 → 이동:** `201` 응답의 `sessionId`·`maxQuestions`·`question`으로 `/interview/:sessionId` 진입 (2-3 문서 2-2)
+1. **세션 생성 → 이동:** `201` 응답의 `sessionId`로 `/interview/:sessionId`에 진입하고, 진행 상태는 세션 상세로 정한다 (2-3 문서 2-2, 5-1 문서 3-3)
 2. **답변 → 다음 질문:** 답변 `202`를 받은 뒤에 `questions/next`를 호출한다. 먼저 호출하면 `409 PREVIOUS_ANSWER_REQUIRED` (2-3 문서 2-4)
 3. **마지막 답변 → 종료:** Core API가 답변과 `finish`를 세션 행 잠금으로 직렬화한다. 마지막 답변 요청이 끝나기 전에 `finish`가 먼저 처리되면 그 답변은 `409 INVALID_SESSION_STATUS`, 문항은 `SKIPPED`. **반드시 답변 `202` 후 `finish`** (2-3 문서 4장)
 4. **종료 시점:** `step === maxQuestions`의 답변 `202` 후, 또는 사용자가 종료를 확인했을 때(답변이 없어도 가능). 종료 `202` 후 `/report/:sessionId`로 이동 (2-3 문서 2-5)

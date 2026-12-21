@@ -49,14 +49,20 @@ export async function login(request: APIRequestContext, account: TestAccount): P
   return { accessToken: body.accessToken, refreshToken: body.refreshToken }
 }
 
-export type SessionStatus = 'IN_PROGRESS' | 'ANALYZING' | 'COMPLETED' | 'FAILED' | 'NO_ANSWER'
+export type SessionStatus = 'IN_PROGRESS' | 'ANALYZING' | 'COMPLETED' | 'FAILED' | 'NO_ANSWER' | 'ABANDONED'
 export type AnalysisStatus = 'PENDING' | 'ANALYZING' | 'COMPLETED' | 'FAILED' | 'SKIPPED'
 
 /** GET /api/v1/interviews/sessions/{sessionId} (backend SessionDetailResponse). 검사에 쓰는 필드만 둔다 */
 export type SessionDetail = {
   sessionId: number
   status: SessionStatus
-  qaLogs: { qaLogId: number; step: number; questionType: 'MAIN' | 'FOLLOW_UP'; analysisStatus: AnalysisStatus }[]
+  qaLogs: {
+    qaLogId: number
+    step: number
+    questionType: 'MAIN' | 'FOLLOW_UP'
+    answerText: string | null
+    analysisStatus: AnalysisStatus
+  }[]
 }
 
 export async function getSessionDetail(

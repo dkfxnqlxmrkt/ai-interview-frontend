@@ -106,6 +106,17 @@ describe('리포트 화면 (/report/:sessionId)', () => {
     expect(session.reportCalls).toBe(0)
   })
 
+  it('ABANDONED면 중단된 이유와 이동 링크만 보여주고 리포트를 조회하지 않는다', async () => {
+    const session = mockSession('ABANDONED')
+    renderReport()
+    expect(await screen.findByRole('heading', { name: '중단된 면접입니다' })).toBeInTheDocument()
+    expect(screen.getByText(/24시간 안에 끝내지 않아/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '새 면접 시작' })).toHaveAttribute('href', '/setup')
+    expect(screen.getByRole('link', { name: '면접 이력 보기' })).toHaveAttribute('href', '/history')
+    expect(screen.queryByRole('button', { name: /다시 분석/ })).not.toBeInTheDocument()
+    expect(session.reportCalls).toBe(0)
+  })
+
   it('주소의 ?status= 쿼리가 아니라 서버 세션 상태로 화면을 정한다', async () => {
     mockSession('ANALYZING')
     renderReport('/report/42?status=COMPLETED')

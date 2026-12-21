@@ -1,8 +1,7 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router'
+import { useEffect, useState } from 'react'
 import { AlertTriangle, Loader2, RotateCcw, Timer } from 'lucide-react'
 import { errorMessage, isApiError, isRetryable } from '@/api/errors'
-import type { CreateSessionResponse } from '@/api/types'
+import type { SessionDetailResponse, SessionStatus } from '@/api/types'
 import { useAuth } from '@/auth/auth-context'
 import { CameraFeed, MicLevelBars, MicStatus } from '@/components/media-preview'
 import { AnswerPanel, type InputMode } from '@/components/interview/answer-panel'
@@ -16,6 +15,7 @@ import { useAudioLevel } from '@/hooks/use-audio-level'
 import { useMediaDevices, type UseMediaDevicesResult } from '@/hooks/use-media-devices'
 import { useSilenceDetector } from '@/hooks/use-silence-detector'
 import { useSpeechRecognition, type SpeechRecognitionStatus } from '@/hooks/use-speech-recognition'
+import { saveAnswerDraft } from '@/lib/answer-draft'
 import { ANSWER_TIME_LIMIT_SEC, SILENCE_TIMEOUT_SEC } from '@/lib/interview-config'
 import { kindsText, lostKinds } from '@/lib/media-labels'
 import { cn } from '@/lib/utils'
@@ -32,8 +32,19 @@ function formatTime(seconds: number) {
 /** 음성 입력을 쓸 수 없는 STT 상태. 관리자는 텍스트 입력으로 전환한다 */
 const VOICE_BLOCKED: readonly SpeechRecognitionStatus[] = ['unsupported', 'denied', 'no-microphone', 'error']
 
-export function InterviewView({ sessionId, handoff }: { sessionId: number; handoff: CreateSessionResponse }) {
-  const loop = useInterviewLoop(sessionId, handoff)
+export function InterviewView({
+  session,
+  receivedAt,
+  onClosed,
+}: {
+  /** 진행 중(IN_PROGRESS)인 세션 상세 */
+  session: SessionDetailResponse
+  /** 세션 상세를 받은 시각 (performance.now) */
+  receivedAt: number
+  onClosed: (status: SessionStatus) => void
+}) {
+  const { sessionId } = session
+  const loop = useInterviewLoop(session, receivedAt, onClosed)
   const { question, phase, maxQuestions } = loop
   const qaLogId = question.qaLogId
   const answering = phase.kind === 'answering'
@@ -44,27 +55,34 @@ export function InterviewView({ sessionId, handoff }: { sessionId: number; hando
   const audio = useAudioLevel(media.stream)
 
   const [preferredMode, setPreferredMode] = useState<InputMode>('voice')
-  const speech = useSpeechRecognition({ active: answering && preferredMode === 'voice', resetKey: qaLogId })
+  const speech = useSpeechRecognition({
+    active: answering && preferredMode === 'voice',
+    resetKey: qaLogId,
+    initialText: loop.restoredAnswer,
+  })
   // 텍스트 답변은 질문마다 비운다 (qaLogId로 구분). 아직 입력하지 않았으면 음성으로 확정된 텍스트를 이어받는다
   // (음성 → 텍스트 전환·STT 오류 폴백 시 말한 내용이 사라지지 않도록)
   const [text, setText] = useState<{ key: number; value: string } | null>(null)
   const textAnswer = text !== null && text.key === qaLogId ? text.value : speech.finalText
   const voiceBlocked = VOICE_BLOCKED.includes(speech.status)
   const mode: InputMode = isAdmin && voiceBlocked ? 'text' : preferredMode
-  // 음성 인식이 막힌 때부터 실제로 재개될 때까지는 들을 수 없는 것이지 침묵이 아니다
-  const deaf = voiceBlocked || speech.resuming
+  // 음성 인식이 막혔거나 아직 시작되지 않았으면(권한 팝업 등) 들을 수 없는 것이지 침묵이 아니다
+  const deaf = voiceBlocked || speech.starting
   const currentAnswer = mode === 'voice' ? speech.transcript : textAnswer
 
+  // 새로고침해도 이어서 답변하도록 보관한다. 지우는 것은 제출·종료가 성공했을 때 useInterviewLoop가 한다
+  useEffect(() => {
+    if (answering) saveAnswerDraft(sessionId, qaLogId, currentAnswer)
+  }, [answering, sessionId, qaLogId, currentAnswer])
+
   const canFinish = answering || phase.kind === 'failed'
-  // 이미 종료된 면접이면 종료 확인이 필요 없으므로 닫는다
-  const [finishRequested, setFinishRequested] = useState(false)
-  const finishOpen = finishRequested && phase.kind !== 'closed'
+  const [finishOpen, setFinishOpen] = useState(false)
   // 빈 답변 확인은 물어본 문항(qaLogId)에 답하는 동안만 유효하다. 시간이 만료되면 저절로 닫힌다
   const [skipRequestedFor, setSkipRequestedFor] = useState<number | null>(null)
   const skipOpen = answering && skipRequestedFor === qaLogId
 
   const timer = useAnswerTimer({
-    resetKey: qaLogId,
+    deadline: loop.deadline,
     limitSec: ANSWER_TIME_LIMIT_SEC,
     // 장치 문제로도 멈추지 않는다 (일시정지로 악용하는 것을 막는다. 5-1 화면 설계서 3-3)
     running: answering,
@@ -94,7 +112,7 @@ export function InterviewView({ sessionId, handoff }: { sessionId: number; hando
 
   function confirmFinish() {
     if (!finishOpen || !canFinish) return
-    setFinishRequested(false)
+    setFinishOpen(false)
     loop.finish({ answerText: currentAnswer, answerTimeSec: timer.getElapsedSec() })
   }
 
@@ -153,19 +171,13 @@ export function InterviewView({ sessionId, handoff }: { sessionId: number; hando
           <Timer className="size-4" aria-hidden="true" />
           {formatTime(timer.remainingSec)}
         </div>
-        <Button variant="destructive" size="lg" onClick={() => setFinishRequested(true)} disabled={!canFinish}>
+        <Button variant="destructive" size="lg" onClick={() => setFinishOpen(true)} disabled={!canFinish}>
           {finishing && <Loader2 className="animate-spin" />}
           면접 종료
         </Button>
       </div>
 
-      <PhaseAlert
-        sessionId={sessionId}
-        phase={phase}
-        canDismiss={loop.canDismiss}
-        onRetry={loop.retry}
-        onDismiss={loop.dismiss}
-      />
+      <PhaseAlert phase={phase} canDismiss={loop.canDismiss} onRetry={loop.retry} onDismiss={loop.dismiss} />
 
       <div className="grid gap-4 lg:grid-cols-5">
         <section aria-label="내 카메라" className="flex flex-col gap-3 lg:col-span-2">
@@ -211,7 +223,7 @@ export function InterviewView({ sessionId, handoff }: { sessionId: number; hando
 
       <ConfirmDialog
         open={finishOpen}
-        onCancel={() => setFinishRequested(false)}
+        onCancel={() => setFinishOpen(false)}
         onConfirm={confirmFinish}
         title="면접을 종료할까요?"
         description={
@@ -316,40 +328,16 @@ const FAILED_TITLE: Record<FailedStep, string> = {
 }
 
 function PhaseAlert({
-  sessionId,
   phase,
   canDismiss,
   onRetry,
   onDismiss,
 }: {
-  sessionId: number
   phase: InterviewPhase
   canDismiss: boolean
   onRetry: () => void
   onDismiss: () => void
 }) {
-  const navigate = useNavigate()
-
-  if (phase.kind === 'closed') {
-    const noAnswer = phase.status === 'NO_ANSWER'
-    return (
-      <Alert>
-        <AlertTriangle aria-hidden="true" />
-        <AlertTitle>이미 종료된 면접입니다</AlertTitle>
-        <AlertDescription>
-          <p className="leading-relaxed">
-            {noAnswer
-              ? '답변이 없어 종료된 면접입니다. 분석 결과와 리포트는 만들어지지 않습니다.'
-              : '이 면접은 더 이상 답변을 받을 수 없습니다. 분석 결과는 리포트에서 확인해 주세요.'}
-          </p>
-          <Button size="sm" className="mt-2" onClick={() => navigate(noAnswer ? '/history' : `/report/${sessionId}`)}>
-            {noAnswer ? '면접 이력 보기' : '리포트 보기'}
-          </Button>
-        </AlertDescription>
-      </Alert>
-    )
-  }
-
   if (phase.kind !== 'failed') return null
 
   const { error, step } = phase

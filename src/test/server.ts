@@ -171,6 +171,8 @@ export function sessionDetail(overrides: Partial<SessionDetailResponse> = {}): S
     occupation: 'ICT',
     experience: 'NEW',
     status: 'ANALYZING',
+    maxQuestions: 5,
+    answerRemainingSec: null,
     createdAt: '2026-12-11T10:00:00',
     finishedAt: '2026-12-11T10:12:00',
     completedAt: null,

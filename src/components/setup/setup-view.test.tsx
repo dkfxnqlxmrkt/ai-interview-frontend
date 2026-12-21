@@ -2,10 +2,18 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { loadSessionHandoff } from '@/api/session-handoff'
 import { routes } from '@/routes'
 import { createFakeStream, domError, installMediaDevices } from '@/test/media'
-import { errorResponse, http, HttpResponse, server, sessionResponse, signInAsUser, url } from '@/test/server'
+import {
+  errorResponse,
+  http,
+  HttpResponse,
+  server,
+  sessionDetail,
+  sessionResponse,
+  signInAsUser,
+  url,
+} from '@/test/server'
 import { installSpeechRecognition, uninstallSpeechRecognition } from '@/test/speech'
 
 function renderSetup() {
@@ -22,6 +30,28 @@ describe('대기실 (/setup)', () => {
   beforeEach(() => {
     signInAsUser()
     installSpeechRecognition()
+    // 시작한 뒤 면접 화면이 여는 세션 상세
+    server.use(
+      http.get(url('/api/v1/interviews/sessions/42'), () =>
+        HttpResponse.json(
+          sessionDetail({
+            status: 'IN_PROGRESS',
+            finishedAt: null,
+            answerRemainingSec: 90,
+            qaLogs: [
+              {
+                ...sessionResponse.question,
+                answerText: null,
+                answerTimeSec: 0,
+                analysisStatus: 'PENDING',
+                score: null,
+                aiFeedback: null,
+              },
+            ],
+          }),
+        ),
+      ),
+    )
   })
 
   it('음성 인식 미지원 브라우저면 일반 사용자는 시작할 수 없고 Chrome을 안내한다', async () => {
@@ -110,7 +140,7 @@ describe('대기실 (/setup)', () => {
     expect(startButton()).toBeDisabled()
   })
 
-  it('장치 ready + 직군 선택이면 활성화되고, 시작하면 POST body·handoff 저장·/interview/{id} 이동', async () => {
+  it('장치 ready + 직군 선택이면 활성화되고, 시작하면 POST body·/interview/{id} 이동', async () => {
     installMediaDevices(vi.fn().mockResolvedValue(createFakeStream()))
     let body: unknown
     let auth: string | null = null
@@ -130,7 +160,6 @@ describe('대기실 (/setup)', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/interview/42'))
     expect(body).toEqual({ occupation: 'ICT', experience: 'EXPERIENCED' })
     expect(auth).toBe('Bearer access-1')
-    expect(loadSessionHandoff(42)).toEqual(sessionResponse)
     // 면접 화면: 첫 질문과 maxQuestions 기준 진행 표시
     expect(await screen.findByText('자기소개를 해주세요.')).toBeInTheDocument()
     expect(

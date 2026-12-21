@@ -153,8 +153,11 @@ export type Experience = 'NEW' | 'EXPERIENCED'
 
 export type QuestionType = 'MAIN' | 'FOLLOW_UP'
 
-/** NO_ANSWER는 내용이 있는 답변 없이 끝난 면접. 최종 상태이며 리포트·알림·재분석이 없다 */
-export type SessionStatus = 'IN_PROGRESS' | 'ANALYZING' | 'COMPLETED' | 'FAILED' | 'NO_ANSWER'
+/**
+ * - NO_ANSWER: 내용이 있는 답변 없이 끝난 면접. 최종 상태이며 리포트·알림·재분석이 없다
+ * - ABANDONED: 시작 후 24시간 안에 끝내지 않은 면접(서버가 계산). 이어하기·리포트가 없다
+ */
+export type SessionStatus = 'IN_PROGRESS' | 'ANALYZING' | 'COMPLETED' | 'FAILED' | 'NO_ANSWER' | 'ABANDONED'
 
 export type Question = {
   /** 답변 제출 시 그대로 보낸다 */
@@ -224,6 +227,10 @@ export type SessionDetailResponse = {
   occupation: Occupation
   experience: Experience
   status: SessionStatus
+  /** 세션당 최대 문항 수 */
+  maxQuestions: number
+  /** 마지막 문항의 남은 답변 시간(초, 0 이상의 정수). IN_PROGRESS가 아니거나 마지막 문항에 이미 답변했으면 null */
+  answerRemainingSec: number | null
   /** 오프셋 없는 LocalDateTime 문자열 */
   createdAt: string
   finishedAt: string | null

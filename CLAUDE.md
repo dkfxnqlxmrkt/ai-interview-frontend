@@ -60,7 +60,7 @@ npm run build          # 프로덕션 빌드 (tsc -b && vite build → dist/)
 
 ```bash
 npx playwright install chromium  # 처음 한 번 (sudo 불필요)
-npm run test:e2e                 # fake 모드(기본): 시나리오 1·2·4·5·6 — 로그인 → 대기실 → 면접 루프(꼬리 질문) → 종료 → 채점·리포트 완료, 이력·토스트·404·로그아웃 SSE 종료, 프로필 조회·수정, 음성 인식 불가·관리자 텍스트 입력
+npm run test:e2e                 # fake 모드(기본): 시나리오 1·2·4·5·6·7 — 로그인 → 대기실 → 면접 루프(꼬리 질문) → 종료 → 채점·리포트 완료, 이력·토스트·404·로그아웃 SSE 종료, 프로필 조회·수정, 음성 인식 불가·관리자 텍스트 입력, 이어하기·새로고침
 npm run test:e2e:outage          # outage 모드: 시나리오 1·3(+4의 태그 없는 테스트, 5) — 꼬리 질문 MAIN 대체 → 종료 → 세션 FAILED
 npm run test:e2e:real-stt        # 실제 Web Speech API 인식 (Google Chrome·네트워크). 먼저 bash e2e/real-stt/make-answer-wav.sh
 ```
@@ -96,12 +96,12 @@ src/
   components/
     ui/                  # shadcn/ui 생성 컴포넌트 (꼭 필요할 때만 수정)
     login/ setup/ interview/ report/ history/   # 화면별 컴포넌트
-    site-header.tsx  media-preview.tsx  require-auth.tsx
+    site-header.tsx  media-preview.tsx  require-auth.tsx  session-notice.tsx
   api/                   # API 클라이언트(client.ts: 토큰·401 갱신), 타입, 에러, SSE 구독(notifications.ts)
   auth/                  # 토큰 저장소, AuthProvider
   notifications/         # 전역 SSE 알림 상태 (로그인 동안 구독, 벨 배지·토스트, 화면 신호)
   hooks/                 # 미디어·STT·타이머 훅
-  lib/                   # utils(cn), 라벨, 점수·날짜 표시, interview-config
+  lib/                   # utils(cn), 라벨, 점수·날짜 표시, interview-config, 답변 임시 보관(answer-draft.ts)
   test/                  # Vitest 설정(setup.ts), MSW 서버·헬퍼(server.ts, sse.ts), 브라우저 API 가짜 구현
 e2e/                     # Playwright E2E (fixtures, support/, 시나리오, real-stt/) — e2e/README.md
 public/                  # 파비콘, 정적 이미지, config.js(런타임 설정 자리, dev에서는 빈 값)
@@ -120,8 +120,10 @@ docs/                    # docker.md
 ### API 계약
 - 요청·응답 필드 이름·타입은 contracts.md(3-2 문서) 그대로 쓴다. 타입은 한 곳(API 타입 모듈)에 정의하고 화면에서 재정의하지 않는다.
 - 계약이 맞지 않으면 프론트에서 우회하지 않는다. Confluence 3-2 문서와 backend를 먼저 맞춘다. (이웃 레포는 이 세션에서 고치지 않는다 — 공통 플러그인 `aic`의 이웃 레포 수정 차단 훅. 필요한 변경은 결과 보고에 적는다)
-- 면접 진행 문항 수는 세션 생성 응답의 `maxQuestions`를 쓴다. 하드코딩하지 않는다.
+- 면접 진행 문항 수는 세션 상세 응답의 `maxQuestions`를 쓴다. 하드코딩하지 않는다.
 - `questionType`이 `FOLLOW_UP`이면 `[꼬리 질문]` 배지로 구분한다.
+- 면접 화면의 진행 상태(현재 문항, 남은 시간, 문항 수)는 처음 시작·새로고침·이어하기 모두 세션 상세(`getSession`)로만 정한다. 답변 제한 시간은 `answerRemainingSec`를 받은 시점부터 `performance.now()`로 계산하고 `Date.now()`를 쓰지 않는다.
+- 제출 전 답변은 `src/lib/answer-draft.ts`로만 `sessionStorage`에 보관한다. 제출 성공·면접 종료·로그아웃 때 지운다.
 - 면접 종료(`finish`)는 마지막 답변 제출이 `202`로 끝난 뒤 호출한다. (먼저 처리되면 그 답변은 `409 INVALID_SESSION_STATUS`, 문항은 `SKIPPED`)
 - `409`(중복 제출·상태 오류), `503`/`504`(AI Worker 장애)는 사용자에게 재시도 안내를 보여준다. 자동 무한 재시도하지 않는다.
 
@@ -136,7 +138,7 @@ docs/                    # docker.md
 
 ### 화면 상태
 - 모든 데이터 화면은 `Loading`, `Empty`, `Error` 상태를 가진다. (5-1 화면 설계서의 예외 상태)
-- 세션 상태 전이(`IN_PROGRESS` → `ANALYZING` → `COMPLETED` / `FAILED`, 내용이 있는 답변 없이 종료하면 `IN_PROGRESS` → `NO_ANSWER`)는 서버 응답 기준으로만 바꾼다.
+- 세션 상태 전이(`IN_PROGRESS` → `ANALYZING` → `COMPLETED` / `FAILED`, 내용이 있는 답변 없이 종료하면 `IN_PROGRESS` → `NO_ANSWER`, 시작 후 24시간이 지나면 `ABANDONED`)는 서버 응답 기준으로만 바꾼다.
 
 ### 화면 문구
 - 화면 문구는 한국어로 쓴다. 코드 식별자·명령어·파일 경로·로그 원문은 그대로 둔다.
