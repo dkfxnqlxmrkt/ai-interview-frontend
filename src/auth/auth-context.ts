@@ -15,13 +15,15 @@ export type AuthContextValue = {
   loginWithPassword: (loginId: string, password: string) => Promise<UserResponse>
   /**
    * 회원가입 후 같은 아이디·비밀번호로 자동 로그인한다.
-   * 가입 실패: ApiError (INVALID_INPUT, DUPLICATE_LOGIN_ID, DUPLICATE_EMAIL)
+   * 가입 실패: ApiError (INVALID_INPUT, DUPLICATE_LOGIN_ID, DUPLICATE_EMAIL, EMAIL_NOT_VERIFIED)
    * 가입은 성공(201)했지만 자동 로그인·프로필 조회가 실패: SignupLoginFailedError(`@/auth/signup-error`).
    *   loginId·cause(원래 에러)를 담는다. 화면은 가입 완료 + 로그인 안내를 보여주고 재가입을 막는다.
    */
   signup: (request: SignupRequest) => Promise<UserResponse>
   /** OAuth 콜백 코드 교환 후 프로필을 불러온다. 같은 코드는 한 번만 교환한다(StrictMode 이중 effect 대비). 실패: INVALID_AUTHORIZATION_CODE */
   completeOAuthLogin: (code: string) => Promise<UserResponse>
+  /** Google 계정 연결 확인(linkToken + 기존 비밀번호) 후 프로필을 불러온다. 실패: INVALID_OAUTH2_LINK_TOKEN, INVALID_CREDENTIALS, ACCOUNT_LOCKED, DUPLICATE_EMAIL */
+  completeOAuthLink: (linkToken: string, password: string) => Promise<UserResponse>
   /** 서버 Refresh Token 폐기(실패해도 무시) 후 로컬 토큰 삭제 */
   logout: () => Promise<void>
   /** 프로필을 다시 불러와 user를 바꾼다. signal로 취소하면 ApiError(ABORTED) */

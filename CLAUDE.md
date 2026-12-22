@@ -6,7 +6,7 @@ AI 면접 시스템의 React 프론트엔드 레포지토리. 로그인 → 면�
 
 | 화면 | Jira | 내용 |
 | --- | --- | --- |
-| 로그인·대기실 | AIS-24 (8-2) | Google OAuth 로그인, JWT 저장·갱신, `getUserMedia` 캠·마이크 점검, 직무·경력 선택 후 세션 생성 |
+| 로그인·대기실 | AIS-24 (8-2) | Google OAuth 로그인(기존 계정 연결 비밀번호 확인), 가입 이메일 인증(AIS-84), JWT 저장·갱신, `getUserMedia` 캠·마이크 점검, 직무·경력 선택 후 세션 생성 |
 | 실시간 면접 | AIS-25 (8-3) | `Web Speech API` 한국어 STT, 침묵 감지·타이머 자동 제출, 꼬리질문 배지, 카메라·마이크·음성 인식이 끊기면 다시 연결(타이머는 계속 흐름, 텍스트 입력은 관리자 전용) |
 | 리포트·이력 | AIS-26 (8-4) | SSE(`REPORT_READY`/`REPORT_FAILED`) 알림, 종합 코칭 리포트 대시보드, 재분석, 과거 면접 이력 |
 
@@ -60,14 +60,14 @@ npm run build          # 프로덕션 빌드 (tsc -b && vite build → dist/)
 
 ```bash
 npx playwright install chromium  # 처음 한 번 (sudo 불필요)
-npm run test:e2e                 # fake 모드(기본): 시나리오 1·2·4·5·6·7 — 로그인 → 대기실 → 면접 루프(꼬리 질문) → 종료 → 채점·리포트 완료, 이력·토스트·404·로그아웃 SSE 종료, 프로필 조회·수정, 음성 인식 불가·관리자 텍스트 입력, 이어하기·새로고침
-npm run test:e2e:outage          # outage 모드: 시나리오 1·3(+4의 태그 없는 테스트, 5) — 꼬리 질문 MAIN 대체 → 종료 → 세션 FAILED
+npm run test:e2e                 # fake 모드(기본): 시나리오 1·2·4·5·6·7·8 — 로그인 → 대기실 → 면접 루프(꼬리 질문) → 종료 → 채점·리포트 완료, 이력·토스트·404·로그아웃 SSE 종료, 프로필 조회·수정, 음성 인식 불가·관리자 텍스트 입력, 이어하기·새로고침, 이메일 인증 가입(Mailpit)·Google 연결 비밀번호 확인
+npm run test:e2e:outage          # outage 모드: 시나리오 1·3(+4의 태그 없는 테스트, 5, 8) — 꼬리 질문 MAIN 대체 → 종료 → 세션 FAILED
 npm run test:e2e:real-stt        # 실제 Web Speech API 인식 (Google Chrome·네트워크). 먼저 bash e2e/real-stt/make-answer-wav.sh
 ```
 
-- 전제: infra(PostgreSQL·Kafka), backend `:8080`(local 프로필), AI Worker `:8000`이 떠 있어야 한다. frontend dev `:5173`은 떠 있으면 재사용한다.
+- 전제: infra(PostgreSQL·Kafka·Mailpit), backend `:8080`(local 프로필), AI Worker `:8000`이 떠 있어야 한다. 테스트 계정은 Mailpit(`E2E_MAILPIT_URL`, 기본 `http://localhost:8025`)에서 인증 코드를 읽어 가입한다. frontend dev `:5173`은 떠 있으면 재사용한다.
 - AI Worker는 `E2E_LLM_MODE`(fake 기본·outage·real)에 맞는 LLM 설정으로 띄운다. 시작 점검이 worker `/health/llm`을 확인해 다르면 바로 실패한다. 모드 표는 e2e/README.md "LLM 모드".
-- 테스트 계정은 실행마다 UUID loginId로 가입한다. 가짜 STT·미디어 기록기는 `e2e/support/`에 두고 앱 코드에 테스트용 분기를 넣지 않는다.
+- 테스트 계정은 실행마다 UUID loginId(이메일도 고유)로 가입한다. 가짜 STT·미디어 기록기는 `e2e/support/`에 두고 앱 코드에 테스트용 분기를 넣지 않는다.
 - 산출물 `playwright-report/`, `test-results/`, `e2e/real-stt/fixtures/`(합성 음성)는 커밋하지 않는다.
 
 ## 환경변수

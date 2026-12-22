@@ -10,8 +10,14 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { AuthField } from '@/components/login/auth-field'
+import { EmailVerification } from '@/components/login/email-verification'
 import { GoogleIcon } from '@/components/login/google-icon'
-import { oauthErrorMessage, redirectTargetFrom, savePostLoginRedirect } from '@/components/login/login-redirect'
+import {
+  ACCOUNT_LOCKED_MESSAGE,
+  oauthErrorMessage,
+  redirectTargetFrom,
+  savePostLoginRedirect,
+} from '@/components/login/login-redirect'
 
 type AuthTab = 'login' | 'signup'
 
@@ -25,9 +31,6 @@ type FieldErrors = Partial<Record<string, string>>
 
 const LOGIN_FIELDS = ['loginId', 'password'] as const
 const SIGNUP_FIELDS = ['name', 'loginId', 'email', 'password'] as const
-
-const ACCOUNT_LOCKED_MESSAGE =
-  '로그인에 5회 연속 실패해 계정이 30분 동안 잠겼습니다. 30분 후 다시 시도하거나 Google로 로그인해 주세요.'
 
 /** 서버 에러를 폼 상단 안내와 필드 에러로 나눈다 */
 function toFormErrors(
@@ -48,6 +51,12 @@ function toFormErrors(
   }
   if (hasErrorCode(error, 'DUPLICATE_EMAIL')) {
     return { alert: null, fieldErrors: { email: error.message || '이미 사용 중인 이메일입니다.' } }
+  }
+  if (hasErrorCode(error, 'EMAIL_NOT_VERIFIED')) {
+    return {
+      alert: null,
+      fieldErrors: { email: '이메일 인증 후 30분이 지났습니다. 인증 코드를 다시 받아 주세요.' },
+    }
   }
   if (hasErrorCode(error, 'INVALID_INPUT')) {
     const fieldErrors: FieldErrors = {}
@@ -94,6 +103,8 @@ export function AuthCard() {
   const [signupNotice, setSignupNotice] = useState(false)
   const [loginIdPrefill, setLoginIdPrefill] = useState({ loginId: '', seq: 0 })
   const [focusLoginPassword, setFocusLoginPassword] = useState(false)
+  // 가입은 이 이메일로 인증을 마친 뒤에만 보낸다 (3-2 문서 1-6)
+  const [verifiedEmail, setVerifiedEmail] = useState<string | null>(null)
   const loginPasswordRef = useRef<HTMLInputElement>(null)
 
   const oauthError = searchParams.get('error')
@@ -138,6 +149,8 @@ export function AuthCard() {
 
   function handleTabChange(next: AuthTab) {
     setTab(next)
+    // 탭을 바꾸면 가입 폼 입력이 사라지므로 인증도 다시 한다
+    setVerifiedEmail(null)
     setFormAlert(null)
     setFieldErrors({})
     setSignupNotice(false)
@@ -160,12 +173,15 @@ export function AuthCard() {
       if (isSignupLoginFailedError(error)) {
         // 가입은 완료됐으므로 가입 폼 에러 대신 로그인 탭으로 안내한다
         setTab('login')
+        setVerifiedEmail(null)
         setSignupNotice(true)
         setLoginIdPrefill((prev) => ({ loginId: error.loginId, seq: prev.seq + 1 }))
         setFocusLoginPassword(true)
         setPending(null)
         return
       }
+      // 인증 유효 시간(30분)이 지났으면 다시 인증하게 한다
+      if (hasErrorCode(error, 'EMAIL_NOT_VERIFIED')) setVerifiedEmail(null)
       const { alert, fieldErrors: next } = toFormErrors(error, fields)
       setFormAlert(alert)
       setFieldErrors(next)
@@ -187,7 +203,7 @@ export function AuthCard() {
         signup({
           name: readField(form, 'name'),
           loginId: readField(form, 'loginId'),
-          email: readField(form, 'email'),
+          email: verifiedEmail ?? readField(form, 'email'),
           password: readField(form, 'password'),
         }),
       SIGNUP_FIELDS,
@@ -319,13 +335,17 @@ export function AuthCard() {
                 maxLength={50}
                 required
               />
-              <AuthField
-                {...fieldProps('signup', 'email')}
-                label="이메일"
-                type="email"
-                autoComplete="email"
-                placeholder="you@example.com"
-                required
+              <EmailVerification
+                verifiedEmail={verifiedEmail}
+                onVerifiedChange={(email) => {
+                  setVerifiedEmail(email)
+                  // 다시 인증했으면 지난 가입 요청의 이메일 오류(EMAIL_NOT_VERIFIED 등)를 지운다
+                  if (email !== null) clearFieldError('email')
+                }}
+                serverError={fieldErrors.email}
+                onEmailChange={() => clearFieldError('email')}
+                onGoLogin={() => handleTabChange('login')}
+                disabled={busy}
               />
               <AuthField
                 {...fieldProps('signup', 'password')}
@@ -337,10 +357,21 @@ export function AuthCard() {
                 maxLength={64}
                 required
               />
-              <Button type="submit" size="lg" className="h-10 w-full" disabled={busy}>
+              <Button
+                type="submit"
+                size="lg"
+                className="h-10 w-full"
+                disabled={busy || verifiedEmail === null}
+                aria-describedby={verifiedEmail === null ? 'signup-verify-hint' : undefined}
+              >
                 {pending === 'local' && <Loader2 className="animate-spin" aria-hidden="true" />}
-                {pending === 'local' ? '가입 중...' : '회원가입'}
+                {pending === 'local' ? '가입 중...' : '가입하기'}
               </Button>
+              {verifiedEmail === null && (
+                <p id="signup-verify-hint" className="text-center text-xs text-muted-foreground">
+                  이메일 인증을 마치면 가입할 수 있어요.
+                </p>
+              )}
             </form>
           </TabsContent>
         </Tabs>

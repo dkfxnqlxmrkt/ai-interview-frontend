@@ -122,6 +122,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [loadUserAfterLogin],
   )
 
+  const completeOAuthLink = useCallback(
+    async (linkToken: string, password: string) => {
+      await authApi.linkOAuthAccount({ linkToken, password })
+      return loadUserAfterLogin()
+    },
+    [loadUserAfterLogin],
+  )
+
   const logout = useCallback(async () => {
     await authApi.logout()
     setState(UNAUTHENTICATED)
@@ -147,11 +155,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       loginWithPassword,
       signup,
       completeOAuthLogin,
+      completeOAuthLink,
       logout,
       refreshUser,
       updateProfile,
     }),
-    [state, loginWithPassword, signup, completeOAuthLogin, logout, refreshUser, updateProfile],
+    [state, loginWithPassword, signup, completeOAuthLogin, completeOAuthLink, logout, refreshUser, updateProfile],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

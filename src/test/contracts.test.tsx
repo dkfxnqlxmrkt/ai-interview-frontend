@@ -5,13 +5,22 @@
 import { render, screen, within } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { exchangeOAuthCode, login, refresh, signup } from '@/api/auth'
+import {
+  confirmEmailVerification,
+  exchangeOAuthCode,
+  linkOAuthAccount,
+  login,
+  refresh,
+  requestEmailVerification,
+  signup,
+} from '@/api/auth'
 import { apiFetch } from '@/api/client'
 import { isApiError } from '@/api/errors'
 import { createSession, finishSession, getReport, getSession, getSessions, requestNextQuestion } from '@/api/interviews'
 import { subscribeNotifications, type NotificationEvent } from '@/api/notifications'
 import type {
   CreateSessionResponse,
+  ErrorCode,
   ErrorResponse,
   FinishSessionResponse,
   PageResponse,
@@ -33,6 +42,7 @@ import {
   mockedResponseViolation,
   restExample,
   restExamples,
+  restSchema,
   restSchemaFiles,
   sseDataViolation,
 } from '@/test/contracts'
@@ -71,6 +81,42 @@ const EXPECTED_SCHEMAS = [
   'users/me.response.schema.json',
 ]
 
+/** ErrorCode 타입의 모든 값. 타입에 코드를 더하거나 빼면 이 목록도 고쳐야 컴파일된다 */
+const ERROR_CODES = {
+  INVALID_INPUT: true,
+  UNAUTHORIZED: true,
+  INVALID_TOKEN: true,
+  INVALID_CREDENTIALS: true,
+  INVALID_AUTHORIZATION_CODE: true,
+  INVALID_VERIFICATION_CODE: true,
+  VERIFICATION_CODE_EXPIRED: true,
+  VERIFICATION_ATTEMPTS_EXCEEDED: true,
+  EMAIL_VERIFICATION_TOO_FREQUENT: true,
+  EMAIL_NOT_VERIFIED: true,
+  EMAIL_SEND_FAILED: true,
+  INVALID_OAUTH2_LINK_TOKEN: true,
+  FORBIDDEN: true,
+  USER_NOT_FOUND: true,
+  NOT_FOUND: true,
+  SESSION_NOT_FOUND: true,
+  QA_LOG_NOT_FOUND: true,
+  METHOD_NOT_ALLOWED: true,
+  DUPLICATE_LOGIN_ID: true,
+  DUPLICATE_EMAIL: true,
+  DUPLICATE_PHONE_NUMBER: true,
+  OAUTH2_EMAIL_NOT_VERIFIED: true,
+  UNSUPPORTED_OAUTH2_PROVIDER: true,
+  INVALID_SESSION_STATUS: true,
+  ANSWER_ALREADY_SUBMITTED: true,
+  PREVIOUS_ANSWER_REQUIRED: true,
+  QUESTION_LIMIT_REACHED: true,
+  REPORT_NOT_READY: true,
+  ACCOUNT_LOCKED: true,
+  INTERNAL_ERROR: true,
+  AI_WORKER_UNAVAILABLE: true,
+  AI_WORKER_TIMEOUT: true,
+} satisfies Record<ErrorCode, true>
+
 const examples = restExamples()
 
 describe('계약 폴더', () => {
@@ -85,6 +131,13 @@ describe('계약 폴더', () => {
 
   it('frontend가 쓰는 스키마가 모두 있고, 모르는 스키마가 없다', () => {
     expect(restSchemaFiles().sort()).toEqual(EXPECTED_SCHEMAS)
+  })
+
+  it('ErrorCode 타입이 오류 응답 스키마의 code enum과 같다', () => {
+    const schema = restSchema('common/error.response.schema.json').schema as {
+      properties: { code: { enum: string[] } }
+    }
+    expect(Object.keys(ERROR_CODES).sort()).toEqual([...schema.properties.code.enum].sort())
   })
 
   it.each(examples.map((e) => [e.name, e] as const))('예시 %s는 자기 스키마에 맞는다', (_, example) => {
@@ -152,6 +205,21 @@ describe('계약 예시를 API 레이어가 그대로 처리한다', () => {
     await expect(login({ loginId: 'tester', password: 'password1!' })).resolves.toEqual(body)
     await expect(refresh()).resolves.toEqual(body)
     await expect(exchangeOAuthCode('code')).resolves.toEqual(body)
+  })
+
+  it('auth/token.response: oauth2/link', async () => {
+    const body = restExample<TokenResponse>('auth/token.response.json')
+    server.use(http.post(url('/api/v1/auth/oauth2/link'), () => HttpResponse.json(body)))
+    await expect(linkOAuthAccount({ linkToken: 'link', password: 'password1!' })).resolves.toEqual(body)
+  })
+
+  it('email-verifications·confirm: 204 본문 없음', async () => {
+    server.use(
+      http.post(url('/api/v1/auth/email-verifications'), () => new HttpResponse(null, { status: 204 })),
+      http.post(url('/api/v1/auth/email-verifications/confirm'), () => new HttpResponse(null, { status: 204 })),
+    )
+    await expect(requestEmailVerification({ email: 'a@example.com' })).resolves.toBeUndefined()
+    await expect(confirmEmailVerification({ email: 'a@example.com', code: '123456' })).resolves.toBeUndefined()
   })
 
   it('auth/signup.response', async () => {
