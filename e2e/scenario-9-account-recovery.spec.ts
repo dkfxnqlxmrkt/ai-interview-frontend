@@ -2,7 +2,7 @@
 // 마이페이지 비밀번호 변경 후 다시 로그인. 코드는 Mailpit에서 제목으로 골라 읽는다(같은 주소에 가입 메일이 먼저 와 있다)
 import { randomBytes } from 'node:crypto'
 import { expect, test } from './fixtures'
-import { API_BASE_URL, login } from './support/api'
+import { API_BASE_URL, login, REFRESH_COOKIE_NAME } from './support/api'
 import { MAIL_SUBJECTS, readVerificationCode } from './support/mailpit'
 
 const newPassword = () => randomBytes(18).toString('base64url')
@@ -82,7 +82,7 @@ test('마이페이지 비밀번호 변경: 바꾸면 로그아웃되고 새 비�
   await expect(page.getByText('비밀번호가 바뀌어 다시 로그인해 주세요.')).toBeVisible()
   // 다른 기기의 Refresh Token도 폐기됐다
   const refreshed = await request.post(`${API_BASE_URL}/api/v1/auth/refresh`, {
-    data: { refreshToken: otherDevice.refreshToken },
+    headers: { Cookie: `${REFRESH_COOKIE_NAME}=${otherDevice.refreshToken}` },
   })
   expect(refreshed.ok()).toBe(false)
 

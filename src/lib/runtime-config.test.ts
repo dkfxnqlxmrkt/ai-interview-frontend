@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_API_BASE_URL, normalizeBaseUrl, resolveApiBaseUrl } from '@/lib/runtime-config'
+import { DEFAULT_API_BASE_URL, normalizeBaseUrl, resolveApiBaseUrl, resolveOAuth2BaseUrl } from '@/lib/runtime-config'
 
 describe('resolveApiBaseUrl 우선순위', () => {
   it('런타임 config.js 값을 먼저 쓴다', () => {
@@ -40,5 +40,21 @@ describe('normalizeBaseUrl', () => {
     expect(normalizeBaseUrl('https://example.com?x=1')).toBeUndefined()
     expect(normalizeBaseUrl('https://example.com#x')).toBeUndefined()
     expect(normalizeBaseUrl(undefined)).toBeUndefined()
+  })
+})
+
+describe('resolveOAuth2BaseUrl 우선순위 (Google 로그인 시작 주소)', () => {
+  const api = 'http://app.localhost:8081'
+
+  it('런타임 oauth2BaseUrl → 빌드 시점 값 → Core API 주소 순서로 쓴다', () => {
+    expect(resolveOAuth2BaseUrl({ oauth2BaseUrl: 'http://localhost:8081/' }, 'http://build:8080', api)).toBe(
+      'http://localhost:8081',
+    )
+    expect(resolveOAuth2BaseUrl({}, 'http://build:8080', api)).toBe('http://build:8080')
+    expect(resolveOAuth2BaseUrl({ apiBaseUrl: api }, undefined, api)).toBe(api)
+  })
+
+  it('잘못된 값은 건너뛴다', () => {
+    expect(resolveOAuth2BaseUrl({ oauth2BaseUrl: 'javascript:alert(1)' }, '', api)).toBe(api)
   })
 })

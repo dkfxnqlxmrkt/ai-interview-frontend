@@ -1,6 +1,7 @@
 // 런타임 설정. 컨테이너가 시작할 때 /config.js에 window.__APP_CONFIG__를 써 넣고,
 // index.html이 앱 번들보다 먼저 읽는다(docs/docker.md). 이미지 하나를 환경마다 재사용하기 위해서다.
-// 우선순위: 런타임 config.js → 빌드 시점 VITE_API_BASE_URL → http://localhost:8080
+// Core API 주소 우선순위: 런타임 config.js → 빌드 시점 VITE_API_BASE_URL → http://localhost:8080
+// Google 로그인 시작 주소 우선순위: 런타임 oauth2BaseUrl → 빌드 시점 VITE_OAUTH2_BASE_URL → Core API 주소
 
 export const DEFAULT_API_BASE_URL = 'http://localhost:8080'
 
@@ -25,6 +26,13 @@ export function resolveApiBaseUrl(runtimeConfig: unknown, buildTimeValue: unknow
   const runtimeValue =
     runtimeConfig && typeof runtimeConfig === 'object' ? (runtimeConfig as AppRuntimeConfig).apiBaseUrl : undefined
   return normalizeBaseUrl(runtimeValue) ?? normalizeBaseUrl(buildTimeValue) ?? DEFAULT_API_BASE_URL
+}
+
+/** Google 로그인 시작 주소. Google에 등록한 redirect_uri 때문에 화면과 다른 API 주소일 수 있다 (3-2 문서 1-1 "요청 주소") */
+export function resolveOAuth2BaseUrl(runtimeConfig: unknown, buildTimeValue: unknown, apiBaseUrl: string): string {
+  const runtimeValue =
+    runtimeConfig && typeof runtimeConfig === 'object' ? (runtimeConfig as AppRuntimeConfig).oauth2BaseUrl : undefined
+  return normalizeBaseUrl(runtimeValue) ?? normalizeBaseUrl(buildTimeValue) ?? apiBaseUrl
 }
 
 export function readRuntimeConfig(): unknown {

@@ -1,10 +1,10 @@
 // 공용 fixture. 시나리오 파일은 '@playwright/test' 대신 이 모듈의 test·expect를 쓴다.
 // - account: 실행(테스트)마다 새로 가입한 계정
 // - tokens: account로 API 로그인한 토큰. accessToken은 세션 상태 조회(support/report.ts)에 쓴다
-// - authedPage: API로 로그인한 뒤 Refresh Token을 앱 저장소에 넣은 페이지. 앱이 시작할 때 refresh → getMe로 로그인 상태를 복구한다
+// - authedPage: API로 로그인해 받은 Refresh Token 쿠키를 브라우저에 넣은 페이지. 앱이 시작할 때 refresh → getMe로 로그인 상태를 복구한다
 // - 모든 page에 getUserMedia 기록기(media-tracker)를 주입한다
 import { test as base, expect, type Page } from '@playwright/test'
-import { login, newTestAccount, REFRESH_TOKEN_KEY, signup, type TestAccount, type Tokens } from './support/api'
+import { login, newTestAccount, refreshCookie, signup, type TestAccount, type Tokens } from './support/api'
 import { installMediaTracker } from './support/media-tracker'
 
 type Fixtures = {
@@ -29,15 +29,9 @@ export const test = base.extend<Fixtures>({
     await use(await login(request, account))
   },
 
-  authedPage: async ({ page, tokens }, use) => {
-    // 앱 token-store 방식 그대로: Access Token은 메모리, Refresh Token은 localStorage.
-    // Rotation으로 앱이 새 토큰을 저장한 뒤에는 덮어쓰지 않도록, 비어 있을 때만 넣는다.
-    await page.addInitScript(
-      ([key, value]) => {
-        if (window.localStorage.getItem(key) === null) window.localStorage.setItem(key, value)
-      },
-      [REFRESH_TOKEN_KEY, tokens.refreshToken] as const,
-    )
+  authedPage: async ({ page, tokens, baseURL }, use) => {
+    // 앱 주소(같은 출처 /api)에 HttpOnly 쿠키로 넣는다. 이후 Rotation은 브라우저가 쿠키를 바꾼다
+    await page.context().addCookies([refreshCookie(tokens.refreshToken, baseURL)])
     await use(page)
   },
 })

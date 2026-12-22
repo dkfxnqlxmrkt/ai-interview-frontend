@@ -3,6 +3,8 @@
 interface ImportMetaEnv {
   /** Core API(Spring Boot) 주소. 예: http://localhost:8080 */
   readonly VITE_API_BASE_URL: string
+  /** Google 로그인 시작 주소(Google에 등록한 API 주소). 비어 있으면 VITE_API_BASE_URL. 예: http://localhost:8080 */
+  readonly VITE_OAUTH2_BASE_URL?: string
 }
 
 interface ImportMeta {
@@ -13,6 +15,8 @@ interface ImportMeta {
 interface AppRuntimeConfig {
   /** Core API 주소. 비어 있으면 VITE_API_BASE_URL을 쓴다 */
   readonly apiBaseUrl?: string
+  /** Google 로그인 시작 주소. 비어 있으면 VITE_OAUTH2_BASE_URL → apiBaseUrl */
+  readonly oauth2BaseUrl?: string
 }
 
 interface Window {

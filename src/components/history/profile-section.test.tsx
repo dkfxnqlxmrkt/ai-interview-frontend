@@ -4,7 +4,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { UpdateUserRequest, UserResponse } from '@/api/types'
 import { routes } from '@/routes'
-import { getRefreshToken } from '@/auth/token-store'
+import { getAccessToken } from '@/auth/token-store'
 import {
   errorResponse,
   http,
@@ -323,7 +323,7 @@ describe('마이페이지 비밀번호 변경', () => {
     await fill(await openPasswordChange())
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
     expect(body).toEqual({ currentPassword: 'oldpass12', newPassword: 'newpass12' })
-    expect(getRefreshToken()).toBeNull()
+    expect(getAccessToken()).toBeNull()
     expect(await screen.findByText('비밀번호가 바뀌어 다시 로그인해 주세요.')).toBeInTheDocument()
   })
 
@@ -347,7 +347,7 @@ describe('마이페이지 비밀번호 변경', () => {
     expect(await form.findByText('현재 비밀번호가 올바르지 않습니다.')).toBeInTheDocument()
     expect(refreshed).toBe(false)
     expect(router.state.location.pathname).toBe('/history')
-    expect(getRefreshToken()).not.toBeNull()
+    expect(getAccessToken()).not.toBeNull()
   })
 
   it('ACCOUNT_LOCKED·PASSWORD_NOT_SET을 안내한다', async () => {

@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router'
 import { isApiError } from '@/api/errors'
 import { useAuth } from '@/auth/auth-context'
 import { FullPageLoading } from '@/components/require-auth'
-import { consumePostLoginRedirect } from '@/components/login/login-redirect'
+import { consumePostLoginRedirect, oauthRememberMe } from '@/components/login/login-redirect'
 import { OAuthLinkForm } from '@/components/login/oauth-link-form'
 
 /** 코드가 없거나 원인을 알 수 없는 실패 */
@@ -41,7 +41,7 @@ export function OAuthCallbackPage() {
       navigate(loginErrorPath(FALLBACK_ERROR), { replace: true })
       return
     }
-    completeOAuthLogin(code).then(
+    completeOAuthLogin(code, oauthRememberMe()).then(
       () => navigate(consumePostLoginRedirect(), { replace: true }),
       (e: unknown) => navigate(loginErrorPath(isApiError(e) ? e.code : FALLBACK_ERROR), { replace: true }),
     )

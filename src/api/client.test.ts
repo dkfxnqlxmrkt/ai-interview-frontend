@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { logout } from '@/api/auth'
 import { apiFetch, createTraceId, refreshSession } from '@/api/client'
 import { ApiError, isApiError } from '@/api/errors'
-import { getAccessToken, getRefreshToken, REFRESH_TOKEN_KEY, setTokens } from '@/auth/token-store'
+import { getAccessToken, setTokens } from '@/auth/token-store'
 import {
   errorBody,
   errorResponse,
@@ -193,17 +193,18 @@ describe('apiFetch 401 토큰 갱신', () => {
       }),
       http.post(url('/api/v1/auth/refresh'), async ({ request }) => {
         refreshCalls++
-        refreshBody = await request.json()
+        refreshBody = await request.text()
         return HttpResponse.json(tokenResponse(2))
       }),
     )
     await expect(apiFetch('/api/v1/users/me')).resolves.toEqual(meResponse)
     expect(refreshCalls).toBe(1)
-    expect(refreshBody).toEqual({ refreshToken: 'refresh-1' })
+    // Refresh Token은 쿠키로 가므로 본문이 없다
+    expect(refreshBody).toBe('')
     expect(seenAuth).toEqual(['Bearer access-1', 'Bearer access-2'])
   })
 
-  it('갱신 후 새 Refresh Token으로 교체 저장한다 (Rotation)', async () => {
+  it('갱신 후 새 Access Token으로 교체한다 (Refresh Token은 응답 쿠키로 교체)', async () => {
     login(1)
     server.use(
       http.get(url('/api/v1/users/me'), ({ request }) =>
@@ -215,8 +216,6 @@ describe('apiFetch 401 토큰 갱신', () => {
     )
     await apiFetch('/api/v1/users/me')
     expect(getAccessToken()).toBe('access-2')
-    expect(getRefreshToken()).toBe('refresh-2')
-    expect(window.localStorage.getItem(REFRESH_TOKEN_KEY)).toBe('refresh-2')
   })
 
   it('동시에 401이 여러 건이어도 갱신 요청은 한 번만 보낸다', async () => {
@@ -248,7 +247,24 @@ describe('apiFetch 401 토큰 갱신', () => {
     const error = await catchError(apiFetch('/api/v1/users/me'))
     expect(error.status).toBe(401)
     expect(getAccessToken()).toBeNull()
-    expect(getRefreshToken()).toBeNull()
+  })
+
+  it('갱신을 기다리는 사이 로그인해 새 토큰을 받았으면 갱신 401이 그 토큰을 지우지 않는다', async () => {
+    let releaseRefresh: () => void = () => undefined
+    const refreshGate = new Promise<void>((r) => {
+      releaseRefresh = r
+    })
+    server.use(
+      http.post(url('/api/v1/auth/refresh'), async () => {
+        await refreshGate
+        return errorResponse(401, 'INVALID_TOKEN')
+      }),
+    )
+    const refreshing = catchError(refreshSession())
+    login(3) // 예: Google 콜백의 코드 교환이 먼저 끝남
+    releaseRefresh()
+    expect((await refreshing).status).toBe(401)
+    expect(getAccessToken()).toBe('access-3')
   })
 
   it('갱신 후 재시도도 401이면 다시 갱신하지 않고 토큰을 지운다 (무한 루프 없음)', async () => {
@@ -269,7 +285,7 @@ describe('apiFetch 401 토큰 갱신', () => {
     expect(error.status).toBe(401)
     expect(refreshCalls).toBe(1)
     expect(meCalls).toBe(2)
-    expect(getRefreshToken()).toBeNull()
+    expect(getAccessToken()).toBeNull()
   })
 
   it('갱신이 네트워크 오류로 실패하면 토큰을 유지한다', async () => {
@@ -280,7 +296,7 @@ describe('apiFetch 401 토큰 갱신', () => {
     )
     const error = await catchError(apiFetch('/api/v1/users/me'))
     expect(error.code).toBe('NETWORK_ERROR')
-    expect(getRefreshToken()).toBe('refresh-1')
+    expect(getAccessToken()).toBe('access-1')
   })
 
   it('갱신이 5xx로 실패해도 토큰을 유지한다', async () => {
@@ -290,11 +306,10 @@ describe('apiFetch 401 토큰 갱신', () => {
       http.post(url('/api/v1/auth/refresh'), () => errorResponse(500, 'INTERNAL_ERROR')),
     )
     await catchError(apiFetch('/api/v1/users/me'))
-    expect(getRefreshToken()).toBe('refresh-1')
+    expect(getAccessToken()).toBe('access-1')
   })
 
-  it('Access Token이 없고 Refresh Token만 있으면 요청 전에 먼저 갱신한다', async () => {
-    window.localStorage.setItem(REFRESH_TOKEN_KEY, 'refresh-1')
+  it('Access Token이 없으면(새로고침 직후) 요청 전에 쿠키로 먼저 갱신한다', async () => {
     const order: string[] = []
     server.use(
       http.post(url('/api/v1/auth/refresh'), () => {
@@ -346,9 +361,8 @@ describe('apiFetch 401 토큰 갱신', () => {
         return HttpResponse.json(tokenResponse(2))
       }),
       http.post(url('/api/v1/auth/logout'), async ({ request }) => {
-        const body = (await request.json()) as { refreshToken: string }
-        revoked.push(body)
-        if (body.refreshToken === 'refresh-2') revokedNew()
+        revoked.push(await request.text())
+        if (revoked.length === 2) revokedNew()
         return new HttpResponse(null, { status: 204 })
       }),
     )
@@ -361,10 +375,8 @@ describe('apiFetch 401 토큰 갱신', () => {
     const error = await refreshing
     expect(error.code).toBe('UNAUTHORIZED')
     expect(getAccessToken()).toBeNull()
-    expect(getRefreshToken()).toBeNull()
-    expect(window.localStorage.getItem(REFRESH_TOKEN_KEY)).toBeNull()
-    // 옛 토큰은 logout()이, 새 토큰은 갱신 경로가 폐기한다
+    // 옛 쿠키는 logout()이, 갱신 응답이 새로 준 쿠키는 갱신 경로가 다시 로그아웃해 폐기한다 (둘 다 본문 없음)
     await newRevoked
-    expect(revoked).toEqual([{ refreshToken: 'refresh-1' }, { refreshToken: 'refresh-2' }])
+    expect(revoked).toEqual(['', ''])
   })
 })

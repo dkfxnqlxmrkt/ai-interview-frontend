@@ -121,6 +121,8 @@ export function AuthCard() {
   const [focusLoginPassword, setFocusLoginPassword] = useState(false)
   // 가입은 이 이메일로 인증을 마친 뒤에만 보낸다 (3-2 문서 1-6)
   const [verifiedEmail, setVerifiedEmail] = useState<string | null>(null)
+  // 로그인 상태 유지 (기본 해제). 일반 로그인·가입 후 자동 로그인·Google 로그인이 같이 쓴다 (5-1 문서 3-1)
+  const [rememberMe, setRememberMe] = useState(false)
   const loginPasswordRef = useRef<HTMLInputElement>(null)
 
   const oauthError = searchParams.get('error')
@@ -190,7 +192,7 @@ export function AuthCard() {
   function startGoogleLogin() {
     clearErrors()
     setPending('google')
-    savePostLoginRedirect(redirectTarget)
+    savePostLoginRedirect(redirectTarget, rememberMe)
     window.location.assign(googleLoginUrl())
   }
 
@@ -223,7 +225,10 @@ export function AuthCard() {
   function handleLogin(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = new FormData(e.currentTarget)
-    void runAuth(() => loginWithPassword(readField(form, 'loginId'), readField(form, 'password')), LOGIN_FIELDS)
+    void runAuth(
+      () => loginWithPassword(readField(form, 'loginId'), readField(form, 'password'), rememberMe),
+      LOGIN_FIELDS,
+    )
   }
 
   function handleSignup(e: React.FormEvent<HTMLFormElement>) {
@@ -231,12 +236,15 @@ export function AuthCard() {
     const form = new FormData(e.currentTarget)
     void runAuth(
       () =>
-        signup({
-          name: readField(form, 'name'),
-          loginId: readField(form, 'loginId'),
-          email: verifiedEmail ?? readField(form, 'email'),
-          password: readField(form, 'password'),
-        }),
+        signup(
+          {
+            name: readField(form, 'name'),
+            loginId: readField(form, 'loginId'),
+            email: verifiedEmail ?? readField(form, 'email'),
+            password: readField(form, 'password'),
+          },
+          rememberMe,
+        ),
       SIGNUP_FIELDS,
     )
   }
@@ -273,6 +281,20 @@ export function AuthCard() {
     </Button>
   )
 
+  // Google 버튼이 보이는 곳(로그인·가입, 아이디 찾기)에 함께 둔다
+  const rememberMeCheckbox = (
+    <label className="flex items-center gap-2 self-start text-sm">
+      <input
+        type="checkbox"
+        className="size-4 accent-primary"
+        checked={rememberMe}
+        onChange={(e) => setRememberMe(e.target.checked)}
+        disabled={busy}
+      />
+      로그인 상태 유지
+    </label>
+  )
+
   return (
     <Card className="w-full max-w-md justify-self-center shadow-xl shadow-primary/5 lg:justify-self-end">
       <CardHeader>
@@ -289,7 +311,12 @@ export function AuthCard() {
                   setResetLoginId(loginId)
                   setView('reset-password')
                 }}
-                googleButton={googleButton}
+                googleButton={
+                  <>
+                    {googleButton}
+                    {rememberMeCheckbox}
+                  </>
+                }
               />
             ) : (
               <PasswordResetForm
@@ -313,6 +340,7 @@ export function AuthCard() {
             )}
 
             {googleButton}
+            {rememberMeCheckbox}
 
             <div className="flex items-center gap-3 text-xs text-muted-foreground">
               <span className="h-px flex-1 bg-border" />

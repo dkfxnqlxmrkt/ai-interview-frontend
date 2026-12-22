@@ -91,7 +91,7 @@ fake·outage 모드는 질문이 고정 문장이거나 지식 베이스 본질�
 | `support/interview.ts` | 대기실 카메라 재생 확인, 세션 생성(`startInterview`), 질문 표시 확인, 가짜 STT로 남은 모든 문항 답변·종료(`answerAllQuestions`), 남은 시간 읽기(`remainingSec`) |
 | `support/sessions.ts` | 데이터 준비용 Core API 호출: 세션 생성(`createSessionApi`), 모든 문항 답변(`answerAllApi`), `finishApi`, 면접 한 번 끝까지(`runInterviewApi`), 이력 조회(`listSessionsApi`) |
 | `support/report.ts` | 면접 종료 뒤 리포트 결과 확인: 세션 조회 API(`waitForSessionOutcome`) + 결과 화면·SSE 알림(`expectReportOutcome`), FAILED 재분석(`requestReanalysis`) |
-| `scenario-1-login-lobby.spec.ts` | (모든 모드) 화면 폼 로그인 → 카메라 재생·마이크 레벨 → 직군·경력 → 세션 생성 → 첫 질문·`Q1 / maxQuestions` |
+| `scenario-1-login-lobby.spec.ts` | (모든 모드) 화면 폼 로그인 → 카메라 재생·마이크 레벨 → 직군·경력 → 세션 생성 → 첫 질문·`Q1 / maxQuestions` / (AIS-86) 로그인 상태 유지 체크 안 함 → 새 탭(같은 context)은 로그인 화면, 체크 → 새 탭에서도 `/history` 유지 |
 | `scenario-2-interview-loop.spec.ts` | (`@fake`) 발화 → 침묵 카운트다운 → 자동 제출 202 → Q2 꼬리 질문 배지(필수) → `maxQuestions` → 마지막 202 뒤 `finish` → `/report/:id` → 트랙·STT 정리 → 문항 `analysisStatus` `COMPLETED`·세션 `COMPLETED` → SSE `REPORT_READY` 알림·리포트 대시보드. 두 번째 테스트: 종료 확인창 포커스·Esc 취소 → 모든 문항을 빈 답변 확인창으로 넘김 → `finish` 202 `NO_ANSWER` → 리포트 화면·이력에 `답변이 없어 종료됨` |
 | `scenario-3-llm-outage.spec.ts` | (`@outage`) 같은 면접 루프에서 모든 문항이 MAIN(꼬리 질문 차례에 배지 없음) → 종료 → 세션 `FAILED`(폴링 한도 120초)·문항 `FAILED` → SSE `REPORT_FAILED` 알림·실패 안내 → 재분석 → `ANALYZING` |
 | `scenario-4-history-notifications.spec.ts` | 이력·리포트 접근·알림 (아래 "이력·알림 검사") |

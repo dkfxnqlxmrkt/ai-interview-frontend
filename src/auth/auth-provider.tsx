@@ -4,7 +4,7 @@ import type { SignupRequest, TokenResponse, UpdateUserRequest, UserResponse } fr
 import { getMe, updateMe } from '@/api/users'
 import { AuthContext, type AuthContextValue, type AuthStatus } from '@/auth/auth-context'
 import { SignupLoginFailedError } from '@/auth/signup-error'
-import { hasRefreshToken, subscribeTokens } from '@/auth/token-store'
+import { isLogoutPending, removeLegacyRefreshToken, subscribeTokens } from '@/auth/token-store'
 import { clearAnswerDrafts } from '@/lib/answer-draft'
 
 type AuthState = {
@@ -14,17 +14,17 @@ type AuthState = {
 
 const UNAUTHENTICATED: AuthState = { status: 'unauthenticated', user: null }
 
-// 새로고침 복구 요청. StrictMode에서 effect가 두 번 돌아도 같은 Promise를 기다리게 한다.
-// (같은 Refresh Token을 두 번 쓰면 서버가 탈취로 보고 전부 폐기한다)
+// 시작할 때 Refresh Token 쿠키로 한 번 복구를 시도한다(쿠키 유무는 JS가 알 수 없다). 401이면 로그아웃 상태다.
+// StrictMode에서 effect가 두 번 돌아도 같은 Promise를 기다리게 한다 (같은 토큰을 두 번 쓰면 재사용 탐지로 전부 폐기된다)
 let restoreInFlight: Promise<UserResponse | null> | null = null
 
 function restoreSession(): Promise<UserResponse | null> {
   if (restoreInFlight === null) {
-    restoreInFlight = authApi
-      .refresh()
-      .then(() => getMe())
+    // 지난 로그아웃이 서버에 닿지 않았으면 쿠키가 남았을 수 있다. 복구하지 않고 로그아웃을 다시 보낸다
+    const restored = isLogoutPending() ? authApi.logout().then(() => null) : authApi.refresh().then(() => getMe())
+    restoreInFlight = restored
       .catch(() => {
-        // 인증 실패면 client가 이미 토큰을 지웠다. 네트워크·5xx면 토큰을 남겨 두어 다음 새로고침에 다시 복구한다.
+        // 인증 실패(쿠키 없음·만료)면 로그아웃 상태. 네트워크·5xx여도 쿠키는 남으므로 다음 새로고침에 다시 복구한다.
         return null
       })
       .finally(() => {
@@ -37,19 +37,17 @@ function restoreSession(): Promise<UserResponse | null> {
 // OAuth 일회용 코드 교환. 같은 코드로 두 번 요청하면 401 INVALID_AUTHORIZATION_CODE이므로 코드별로 한 번만 보낸다.
 const oauthExchanges = new Map<string, Promise<TokenResponse>>()
 
-function exchangeOnce(code: string): Promise<TokenResponse> {
+function exchangeOnce(code: string, rememberMe: boolean): Promise<TokenResponse> {
   let pending = oauthExchanges.get(code)
   if (pending === undefined) {
-    pending = authApi.exchangeOAuthCode(code)
+    pending = authApi.exchangeOAuthCode(code, rememberMe)
     oauthExchanges.set(code, pending)
   }
   return pending
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<AuthState>(() =>
-    hasRefreshToken() ? { status: 'loading', user: null } : UNAUTHENTICATED,
-  )
+  const [state, setState] = useState<AuthState>({ status: 'loading', user: null })
 
   // 갱신 실패·로그아웃·다른 탭 로그아웃으로 토큰이 지워지면 로그아웃 상태로 바꾼다.
   useEffect(
@@ -63,9 +61,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [],
   )
 
-  // 마운트 시 Refresh Token이 있으면 refresh → getMe로 복구한다.
+  // 마운트 시 refresh → getMe로 복구를 시도한다.
   useEffect(() => {
-    if (!hasRefreshToken()) return
+    removeLegacyRefreshToken()
     let cancelled = false
     void restoreSession().then((user) => {
       if (cancelled) return
@@ -92,20 +90,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const loginWithPassword = useCallback(
-    async (loginId: string, password: string) => {
-      await authApi.login({ loginId, password })
+    async (loginId: string, password: string, rememberMe: boolean) => {
+      await authApi.login({ loginId, password, rememberMe })
       return loadUserAfterLogin()
     },
     [loadUserAfterLogin],
   )
 
   const signup = useCallback(
-    async (request: SignupRequest) => {
+    async (request: SignupRequest, rememberMe: boolean) => {
       // 가입 자체 실패는 ApiError 그대로 던진다
       await authApi.signup(request)
       // 가입 이후 단계(자동 로그인·프로필 조회) 실패는 가입 실패와 구분한다
       try {
-        await authApi.login({ loginId: request.loginId, password: request.password })
+        await authApi.login({ loginId: request.loginId, password: request.password, rememberMe })
         return await loadUserAfterLogin()
       } catch (error) {
         throw new SignupLoginFailedError(request.loginId, error)
@@ -115,16 +113,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   )
 
   const completeOAuthLogin = useCallback(
-    async (code: string) => {
-      await exchangeOnce(code)
+    async (code: string, rememberMe: boolean) => {
+      await exchangeOnce(code, rememberMe)
       return loadUserAfterLogin()
     },
     [loadUserAfterLogin],
   )
 
   const completeOAuthLink = useCallback(
-    async (linkToken: string, password: string) => {
-      await authApi.linkOAuthAccount({ linkToken, password })
+    async (linkToken: string, password: string, rememberMe: boolean) => {
+      await authApi.linkOAuthAccount({ linkToken, password, rememberMe })
       return loadUserAfterLogin()
     },
     [loadUserAfterLogin],

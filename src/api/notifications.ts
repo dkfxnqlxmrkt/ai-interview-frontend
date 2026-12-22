@@ -7,7 +7,7 @@ import { fetchEventSource, type EventSourceMessage } from '@microsoft/fetch-even
 import { apiUrl, createTraceId, refreshSession, TRACE_ID_HEADER } from '@/api/client'
 import { isApiError } from '@/api/errors'
 import type { ReportFailedData, ReportReadyData } from '@/api/types'
-import { clearTokens, getAccessToken, getRefreshToken } from '@/auth/token-store'
+import { clearTokens, getAccessToken } from '@/auth/token-store'
 
 export const NOTIFICATIONS_SUBSCRIBE_PATH = '/api/v1/notifications/subscribe'
 
@@ -108,7 +108,7 @@ export function subscribeNotifications(handlers: NotificationHandlers, options: 
   async function attempt(): Promise<AttemptResult> {
     connectedThisAttempt = false
     // 새로고침 직후처럼 Access Token이 메모리에 없으면 먼저 갱신한다 (apiFetch와 같은 규칙)
-    if (getAccessToken() === null && getRefreshToken() !== null) {
+    if (getAccessToken() === null) {
       const refreshed = await refreshOrClassify()
       if (refreshed !== 'ok') return refreshed
     }
@@ -151,7 +151,6 @@ export function subscribeNotifications(handlers: NotificationHandlers, options: 
       return 'ok'
     } catch (error) {
       if (signal.aborted) return 'error'
-      if (getRefreshToken() === null) return 'auth-lost'
       if (isApiError(error) && (error.status === 401 || error.status === 400)) return 'auth-lost'
       return 'error'
     }

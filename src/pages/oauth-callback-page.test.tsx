@@ -4,7 +4,8 @@ import { StrictMode } from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import { routes } from '@/routes'
-import { getRefreshToken } from '@/auth/token-store'
+import { getAccessToken } from '@/auth/token-store'
+import { oauthRememberMe, savePostLoginRedirect } from '@/components/login/login-redirect'
 import { errorResponse, http, HttpResponse, meResponse, server, tokenResponse, url } from '@/test/server'
 
 function renderAt(path: string, { strict = false } = {}) {
@@ -37,9 +38,25 @@ describe('/oauth2/callback', () => {
     const router = renderAt('/oauth2/callback?code=strict-code', { strict: true })
     await waitFor(() => expect(router.state.location.pathname).toBe('/setup'))
     expect(exchanges).toBe(1)
-    expect(body).toEqual({ code: 'strict-code' })
+    expect(body).toEqual({ code: 'strict-code', rememberMe: false })
     expect(router.state.location.search).toBe('')
-    expect(getRefreshToken()).toBe('refresh-1')
+    expect(getAccessToken()).toBe('access-1')
+  })
+
+  it('Google 로그인 전에 고른 로그인 상태 유지를 코드 교환에 보내고 localStorage에 저장한다', async () => {
+    let body: unknown
+    server.use(
+      http.post(url('/api/v1/auth/oauth2/token'), async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json(tokenResponse(1))
+      }),
+      http.get(url('/api/v1/users/me'), () => HttpResponse.json(meResponse)),
+    )
+    savePostLoginRedirect('/setup', true)
+    const router = renderAt('/oauth2/callback?code=remember-code')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/setup'))
+    expect(body).toEqual({ code: 'remember-code', rememberMe: true })
+    expect(oauthRememberMe()).toBe(false)
   })
 
   it('교환 성공 후 /setup 화면을 보여준다', async () => {
@@ -75,7 +92,7 @@ describe('/oauth2/callback', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
     expect(router.state.location.search).toBe('?error=INVALID_AUTHORIZATION_CODE')
     expect(await screen.findByText('로그인 시간이 지났습니다. 다시 시도해 주세요.')).toBeInTheDocument()
-    expect(getRefreshToken()).toBeNull()
+    expect(getAccessToken()).toBeNull()
   })
 
   it('프로필 조회가 실패하면 토큰을 폐기하고 로그인 화면으로 돌아간다', async () => {
@@ -86,7 +103,7 @@ describe('/oauth2/callback', () => {
     )
     const router = renderAt('/oauth2/callback?code=me-fail-code')
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
-    expect(getRefreshToken()).toBeNull()
+    expect(getAccessToken()).toBeNull()
   })
 })
 
@@ -110,8 +127,25 @@ describe('/oauth2/callback?linkToken= (Google 계정 연결 비밀번호 확인)
     expect(screen.getByText(/이미 이 이메일로 가입한 계정이 있습니다/)).toBeInTheDocument()
     await submitPassword()
     await waitFor(() => expect(router.state.location.pathname).toBe('/setup'))
-    expect(body).toEqual({ linkToken: 'link-abc', password: 'password1!' })
-    expect(getRefreshToken()).toBe('refresh-2')
+    expect(body).toEqual({ linkToken: 'link-abc', password: 'password1!', rememberMe: false })
+    expect(getAccessToken()).toBe('access-2')
+  })
+
+  it('Google 로그인 전에 고른 로그인 상태 유지를 연결 확인에 보내고, 쓰고 나면 지운다', async () => {
+    let body: unknown
+    server.use(
+      http.post(url('/api/v1/auth/oauth2/link'), async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json(tokenResponse(2))
+      }),
+      http.get(url('/api/v1/users/me'), () => HttpResponse.json(meResponse)),
+    )
+    savePostLoginRedirect('/history', true)
+    const router = renderAt('/oauth2/callback?linkToken=link-remember')
+    await submitPassword()
+    await waitFor(() => expect(router.state.location.pathname).toBe('/history'))
+    expect(body).toEqual({ linkToken: 'link-remember', password: 'password1!', rememberMe: true })
+    expect(oauthRememberMe()).toBe(false)
   })
 
   it('비밀번호가 틀리면(INVALID_CREDENTIALS) 같은 화면에서 다시 입력받는다', async () => {
@@ -152,7 +186,7 @@ describe('/oauth2/callback?linkToken= (Google 계정 연결 비밀번호 확인)
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
     expect(router.state.location.search).toBe(`?error=${code}`)
     expect(await screen.findByText(text)).toBeInTheDocument()
-    expect(getRefreshToken()).toBeNull()
+    expect(getAccessToken()).toBeNull()
   })
 
   it('취소하면 로그인 화면으로 돌아간다', async () => {

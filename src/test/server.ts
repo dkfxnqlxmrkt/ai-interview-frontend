@@ -80,7 +80,12 @@ export function openSseStream(request: Request): { connection: SseConnection; re
 /** 기본 SSE 핸들러: 로그인한 화면 테스트가 모두 알림 구독을 열기 때문에 기본으로 둔다 */
 const defaultSseHandler = http.get(url(NOTIFICATIONS_SUBSCRIBE_PATH), ({ request }) => openSseStream(request).response)
 
-export const server = setupServer(defaultSseHandler)
+// 앱은 시작할 때 Refresh Token 쿠키로 /refresh를 한 번 시도한다. 기본은 쿠키 없음(401 INVALID_TOKEN) = 로그아웃 상태
+const defaultRefreshHandler = http.post(url('/api/v1/auth/refresh'), () =>
+  HttpResponse.json(errorBody(401, 'INVALID_TOKEN', '유효하지 않은 토큰입니다.'), { status: 401 }),
+)
+
+export const server = setupServer(defaultSseHandler, defaultRefreshHandler)
 
 /**
  * SSE 연결을 기록하는 핸들러로 바꾼다.
@@ -112,7 +117,7 @@ export function mockSse(respond?: (attempt: number, request: Request) => Respons
 }
 
 export function tokenResponse(n = 1): TokenResponse {
-  return { accessToken: `access-${n}`, refreshToken: `refresh-${n}`, tokenType: 'Bearer', expiresIn: 1800 }
+  return { accessToken: `access-${n}`, tokenType: 'Bearer', expiresIn: 1800 }
 }
 
 export const meResponse: UserResponse = {
@@ -156,9 +161,8 @@ export function errorResponse(status: number, code: ErrorCode, message = '에러
 
 export { http, HttpResponse }
 
-/** 새로고침 직후 로그인 복구 상태를 만든다: Refresh Token 저장 + refresh·me 응답. 관리자는 role을 넘긴다 */
+/** 새로고침 직후 로그인 복구 상태를 만든다: Refresh Token 쿠키가 있는 것처럼 refresh·me 응답. 관리자는 role을 넘긴다 */
 export function signInAsUser(role: UserResponse['role'] = 'ROLE_USER') {
-  window.localStorage.setItem('ai-interview.refreshToken', 'refresh-0')
   server.use(
     http.post(url('/api/v1/auth/refresh'), () => HttpResponse.json(tokenResponse(1))),
     http.get(url('/api/v1/users/me'), () => HttpResponse.json({ ...meResponse, role })),

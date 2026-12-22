@@ -43,7 +43,7 @@ test(
     const leftAt = Date.now()
     await page.close()
 
-    // 새 탭: 로그인(localStorage)은 유지되고 sessionStorage는 비어 있다
+    // 새 탭: 로그인(Refresh Token 쿠키)은 유지되고 sessionStorage는 비어 있다
     const resumed = await page.context().newPage()
     await resumed.addInitScript(installFakeSpeechRecognition)
     await resumed.goto('/history')

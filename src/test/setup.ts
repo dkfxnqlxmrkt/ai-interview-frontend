@@ -19,7 +19,7 @@ import '@/pages/setup-page'
 const unhandled: string[] = []
 // 목 응답은 backend 계약(JSON Schema)에 맞아야 한다 (AIS-31). 위반은 테스트 끝에 실패시킨다
 const contractChecks: Promise<string | null>[] = []
-beforeAll(() => {
+beforeAll(async () => {
   server.listen()
   // 핸들러가 없는 요청(= 실제 백엔드 호출 시도)은 테스트를 실패시킨다
   server.events.on('request:unhandled', ({ request }) => {
@@ -35,7 +35,8 @@ beforeAll(() => {
   // 테스트 안에서 하면 부하가 있을 때 첫 테스트의 findBy·waitFor 대기(1초)를 다 쓰므로 여기서 끝낸다
   restSchemaFiles().forEach(restSchema)
   render(createElement(RouterProvider, { router: createMemoryRouter(routes, { initialEntries: ['/login'] }) }))
-  screen.getAllByRole('heading')
+  // 시작 때 /refresh(기본 401)가 끝나야 로그인 화면이 나온다
+  await screen.findAllByRole('heading')
   cleanup()
 })
 
