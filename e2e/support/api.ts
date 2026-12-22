@@ -1,6 +1,7 @@
 // Core API 직접 호출 (테스트 계정 준비용). 화면 흐름은 page로 검증하고, 여기서는 준비 단계만 한다.
 import { randomBytes, randomUUID } from 'node:crypto'
-import type { APIRequestContext } from '@playwright/test'
+import type { APIRequestContext, APIResponse } from '@playwright/test'
+import { readVerificationCode } from './mailpit'
 
 export const API_BASE_URL = process.env.E2E_API_BASE_URL ?? 'http://localhost:8080'
 
@@ -20,7 +21,7 @@ export type Tokens = {
   refreshToken: string
 }
 
-/** 실행마다 새 계정 (UUID 기반 loginId: 영문·숫자·_ 4~50자) */
+/** 실행마다 새 계정 (UUID 기반 loginId: 영문·숫자·_ 4~50자). 이메일도 계정마다 달라 재요청 60초 제한에 걸리지 않는다 */
 export function newTestAccount(): TestAccount {
   const loginId = `e2e_${randomUUID().replaceAll('-', '').slice(0, 24)}`
   return {
@@ -31,13 +32,29 @@ export function newTestAccount(): TestAccount {
   }
 }
 
+/** 가입 절차 그대로(3-2 문서 1-6): 코드 요청 → Mailpit에서 코드 읽기 → 확인 → 가입 */
 export async function signup(request: APIRequestContext, account: TestAccount): Promise<void> {
+  await expectNoContent(
+    'API 인증 코드 요청',
+    await request.post(`${API_BASE_URL}/api/v1/auth/email-verifications`, { data: { email: account.email } }),
+  )
+  const code = await readVerificationCode(request, account.email)
+  await expectNoContent(
+    'API 인증 코드 확인',
+    await request.post(`${API_BASE_URL}/api/v1/auth/email-verifications/confirm`, {
+      data: { email: account.email, code },
+    }),
+  )
   const response = await request.post(`${API_BASE_URL}/api/v1/auth/signup`, {
     data: { loginId: account.loginId, password: account.password, name: account.name, email: account.email },
   })
   if (response.status() !== 201 && response.status() !== 200) {
     throw new Error(`회원가입 실패: ${response.status()} ${await response.text()}`)
   }
+}
+
+async function expectNoContent(label: string, response: APIResponse): Promise<void> {
+  if (response.status() !== 204) throw new Error(`${label} 실패: ${response.status()} ${await response.text()}`)
 }
 
 export async function login(request: APIRequestContext, account: TestAccount): Promise<Tokens> {
