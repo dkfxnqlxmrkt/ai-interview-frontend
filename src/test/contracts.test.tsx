@@ -6,12 +6,17 @@ import { render, screen, within } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  completePasswordReset,
   confirmEmailVerification,
+  confirmLoginIdRecovery,
+  confirmPasswordReset,
   exchangeOAuthCode,
   linkOAuthAccount,
   login,
   refresh,
   requestEmailVerification,
+  requestLoginIdRecovery,
+  requestPasswordReset,
   signup,
 } from '@/api/auth'
 import { apiFetch } from '@/api/client'
@@ -23,6 +28,7 @@ import type {
   ErrorCode,
   ErrorResponse,
   FinishSessionResponse,
+  LoginIdRecoveryResponse,
   PageResponse,
   QuestionResponse,
   ReportResponse,
@@ -32,7 +38,7 @@ import type {
   TokenResponse,
   UserResponse,
 } from '@/api/types'
-import { getMe, updateMe } from '@/api/users'
+import { changePassword, getMe, updateMe } from '@/api/users'
 import { setTokens } from '@/auth/token-store'
 import { routes } from '@/routes'
 import {
@@ -66,6 +72,7 @@ const SESSIONS = '/api/v1/interviews/sessions'
 
 /** frontend가 검증하는 스키마 (backend 계약 README 표의 rest/**). 계약에 스키마가 늘면 매핑(contracts.ts)을 함께 고친다 */
 const EXPECTED_SCHEMAS = [
+  'auth/login-id-recovery.response.schema.json',
   'auth/signup.response.schema.json',
   'auth/token.response.schema.json',
   'common/error.response.schema.json',
@@ -95,6 +102,8 @@ const ERROR_CODES = {
   EMAIL_NOT_VERIFIED: true,
   EMAIL_SEND_FAILED: true,
   INVALID_OAUTH2_LINK_TOKEN: true,
+  INVALID_CURRENT_PASSWORD: true,
+  PASSWORD_NOT_SET: true,
   FORBIDDEN: true,
   USER_NOT_FOUND: true,
   NOT_FOUND: true,
@@ -222,6 +231,35 @@ describe('계약 예시를 API 레이어가 그대로 처리한다', () => {
     await expect(confirmEmailVerification({ email: 'a@example.com', code: '123456' })).resolves.toBeUndefined()
   })
 
+  it.each(['auth/login-id-recovery.response.json', 'auth/login-id-recovery.response--google-only.json'])(
+    '%s: 아이디 찾기 요청 204·확인 200',
+    async (name) => {
+      const body = restExample<LoginIdRecoveryResponse>(name)
+      server.use(
+        http.post(url('/api/v1/auth/login-id-recovery'), () => new HttpResponse(null, { status: 204 })),
+        http.post(url('/api/v1/auth/login-id-recovery/confirm'), () => HttpResponse.json(body)),
+      )
+      await expect(requestLoginIdRecovery({ email: 'a@example.com' })).resolves.toBeUndefined()
+      await expect(confirmLoginIdRecovery({ email: 'a@example.com', code: '123456' })).resolves.toEqual(body)
+    },
+  )
+
+  it('password-reset·confirm·complete, users/me/password: 204 본문 없음', async () => {
+    signIn()
+    server.use(
+      http.post(url('/api/v1/auth/password-reset'), () => new HttpResponse(null, { status: 204 })),
+      http.post(url('/api/v1/auth/password-reset/confirm'), () => new HttpResponse(null, { status: 204 })),
+      http.post(url('/api/v1/auth/password-reset/complete'), () => new HttpResponse(null, { status: 204 })),
+      http.put(url('/api/v1/users/me/password'), () => new HttpResponse(null, { status: 204 })),
+    )
+    await expect(requestPasswordReset({ loginId: 'tester', email: 'a@example.com' })).resolves.toBeUndefined()
+    await expect(confirmPasswordReset({ email: 'a@example.com', code: '123456' })).resolves.toBeUndefined()
+    await expect(
+      completePasswordReset({ email: 'a@example.com', code: '123456', newPassword: 'password2!' }),
+    ).resolves.toBeUndefined()
+    await expect(changePassword({ currentPassword: 'password1!', newPassword: 'password2!' })).resolves.toBeUndefined()
+  })
+
   it('auth/signup.response', async () => {
     const body = restExample<SignupResponse>('auth/signup.response.json')
     server.use(http.post(url('/api/v1/auth/signup'), () => HttpResponse.json(body, { status: 201 })))
@@ -230,16 +268,19 @@ describe('계약 예시를 API 레이어가 그대로 처리한다', () => {
     ).resolves.toEqual(body)
   })
 
-  it.each(['users/me.response.json', 'users/me.response--minimal.json'])('%s: getMe·updateMe', async (name) => {
-    signIn()
-    const body = restExample<UserResponse>(name)
-    server.use(
-      http.get(url('/api/v1/users/me'), () => HttpResponse.json(body)),
-      http.patch(url('/api/v1/users/me'), () => HttpResponse.json(body)),
-    )
-    await expect(getMe()).resolves.toEqual(body)
-    await expect(updateMe({ name: body.name })).resolves.toEqual(body)
-  })
+  it.each(['users/me.response.json', 'users/me.response--minimal.json', 'users/me.response--google-only.json'])(
+    '%s: getMe·updateMe',
+    async (name) => {
+      signIn()
+      const body = restExample<UserResponse>(name)
+      server.use(
+        http.get(url('/api/v1/users/me'), () => HttpResponse.json(body)),
+        http.patch(url('/api/v1/users/me'), () => HttpResponse.json(body)),
+      )
+      await expect(getMe()).resolves.toEqual(body)
+      await expect(updateMe({ name: body.name })).resolves.toEqual(body)
+    },
+  )
 
   it('interviews/create-session·next-question·finish', async () => {
     signIn()

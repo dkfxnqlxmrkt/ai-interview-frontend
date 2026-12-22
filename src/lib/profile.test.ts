@@ -12,6 +12,7 @@ const user: UserResponse = {
   role: 'ROLE_USER',
   createdAt: '2026-12-01T10:00:00',
   oauthConnections: [],
+  hasPassword: true,
 }
 const empty: UserResponse = { ...user, phoneNumber: null, birthDate: null, gender: null }
 const TODAY = '2026-12-18'

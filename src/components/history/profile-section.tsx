@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { CircleAlert, Link2, Loader2, Pencil } from 'lucide-react'
+import { CircleAlert, KeyRound, Link2, Loader2, Pencil } from 'lucide-react'
 import { toast } from 'sonner'
 import { errorMessage, hasErrorCode, isAbortError, isApiError, isRetryable } from '@/api/errors'
 import type { OAuthConnection, UserResponse } from '@/api/types'
 import { useAuth } from '@/auth/auth-context'
+import { PasswordChangeForm } from '@/components/history/password-change-form'
 import { GoogleIcon } from '@/components/login/google-icon'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -34,6 +35,7 @@ export function ProfileSection() {
   const { user, refreshUser } = useAuth()
   const [state, setState] = useState<ProfileState>({ kind: 'loading' })
   const [editing, setEditing] = useState(false)
+  const [changingPassword, setChangingPassword] = useState(false)
   const controllerRef = useRef<AbortController | null>(null)
 
   const load = useCallback(() => {
@@ -66,11 +68,20 @@ export function ProfileSection() {
         <h2 id="profile-heading" className="text-lg font-bold">
           내 프로필
         </h2>
-        {state.kind === 'ready' && user && !editing && (
-          <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
-            <Pencil aria-hidden="true" />
-            수정
-          </Button>
+        {state.kind === 'ready' && user && !editing && !changingPassword && (
+          <div className="flex gap-2">
+            {/* Google로만 가입한 계정은 비밀번호가 없어 메뉴를 숨긴다 */}
+            {user.hasPassword && (
+              <Button variant="outline" size="sm" onClick={() => setChangingPassword(true)}>
+                <KeyRound aria-hidden="true" />
+                비밀번호 변경
+              </Button>
+            )}
+            <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
+              <Pencil aria-hidden="true" />
+              수정
+            </Button>
+          </div>
         )}
       </div>
 
@@ -94,7 +105,9 @@ export function ProfileSection() {
       )}
       {state.kind === 'ready' && user && (
         <div className="grid gap-6 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-          {editing ? (
+          {changingPassword ? (
+            <PasswordChangeForm onCancel={() => setChangingPassword(false)} />
+          ) : editing ? (
             <ProfileForm user={user} onCancel={() => setEditing(false)} onSaved={() => setEditing(false)} />
           ) : (
             <ProfileDetails user={user} />

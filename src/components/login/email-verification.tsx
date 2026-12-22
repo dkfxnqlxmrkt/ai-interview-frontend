@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { CircleCheck, Loader2 } from 'lucide-react'
-import { confirmEmailVerification, requestEmailVerification } from '@/api/auth'
 import { errorMessage, hasErrorCode } from '@/api/errors'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useAnswerTimer } from '@/hooks/use-answer-timer'
 
-/** 3-2 문서 1-6: 재발송 간격 60초, 코드 유효 10분 */
+/** 3-2 문서 1-6·1-8: 재발송 간격 60초, 코드 유효 10분 (가입·아이디 찾기·비밀번호 재설정 같음) */
 const RESEND_INTERVAL_SEC = 60
 const CODE_TTL_SEC = 600
 const CODE_PATTERN = /^[0-9]{6}$/
@@ -17,16 +16,28 @@ const noop = () => {}
 type EmailError = { message: string; duplicate?: boolean }
 
 type EmailVerificationProps = {
+  /** 입력 id 접두어 (예: signup → signup-email, signup-code) */
+  idPrefix: string
+  /** 코드 메일 요청 */
+  requestCode: (email: string) => Promise<void>
+  /** 코드 확인. 성공하면 onVerifiedChange(email, code)를 부른다 */
+  confirmCode: (email: string, code: string) => Promise<void>
   /** 인증을 마친 이메일. 없으면 null */
   verifiedEmail: string | null
-  /** 확인 성공 때 이메일, 인증 후 이메일을 바꾸면 null */
-  onVerifiedChange: (email: string | null) => void
-  /** 가입 요청의 이메일 오류 (DUPLICATE_EMAIL, EMAIL_NOT_VERIFIED, INVALID_INPUT) */
+  /** 확인 성공 때 이메일과 확인한 코드, 인증 후 이메일을 바꾸면 null */
+  onVerifiedChange: (email: string | null, code: string) => void
+  /** 코드를 보낸 뒤 코드 입력란 아래 안내. 기본: 메일로 받은 6자리 코드를 입력하세요. */
+  sentMessage?: string
+  /** 1분 안에 다시 요청(429)했을 때 안내. 가입 여부를 숨기는 흐름은 보냈다고 단정하지 않는 문구를 넘긴다 */
+  tooFrequentMessage?: string
+  /** 부모 요청의 이메일 오류 (가입: DUPLICATE_EMAIL, EMAIL_NOT_VERIFIED, INVALID_INPUT) */
   serverError?: string
-  /** 이메일을 고칠 때 가입 요청의 이메일 오류를 지운다 */
-  onEmailChange: () => void
-  /** 이미 가입된 이메일이면 로그인 탭으로 안내한다 */
-  onGoLogin: () => void
+  /** 이메일을 고칠 때 부모 요청의 이메일 오류를 지운다 */
+  onEmailChange?: () => void
+  /** 이미 가입된 이메일(DUPLICATE_EMAIL, 가입만)이면 로그인 탭으로 안내한다 */
+  onGoLogin?: () => void
+  /** false면 코드 받기를 막는다 (비밀번호 찾기: 아이디를 먼저 입력). 기본 true */
+  canSend?: boolean
   disabled: boolean
 }
 
@@ -35,15 +46,21 @@ function formatMinSec(sec: number): string {
 }
 
 /**
- * 회원가입 이메일 입력 + 6자리 코드 요청·확인 (5-1 문서 3-1).
- * 입력 name은 email이라 가입 폼의 FormData로 그대로 읽힌다.
+ * 이메일 입력 + 6자리 코드 요청·확인 (5-1 문서 3-1). 가입·아이디 찾기·비밀번호 찾기가 같이 쓴다.
+ * 입력 name은 email이라 부모 폼의 FormData로 그대로 읽힌다.
  */
 export function EmailVerification({
+  idPrefix,
+  requestCode,
+  confirmCode: confirm,
   verifiedEmail,
   onVerifiedChange,
+  sentMessage = '메일로 받은 6자리 코드를 입력하세요.',
+  tooFrequentMessage = '이미 보낸 인증 코드가 있습니다. 받은 코드를 입력하거나 잠시 뒤에 다시 받아 주세요.',
   serverError,
   onEmailChange,
   onGoLogin,
+  canSend = true,
   disabled,
 }: EmailVerificationProps) {
   const [email, setEmail] = useState('')
@@ -91,8 +108,8 @@ export function EmailVerification({
     setEmailError(null)
     setCodeError(null)
     setCodeNotice(null)
-    if (verifiedEmail !== null) onVerifiedChange(null)
-    onEmailChange()
+    if (verifiedEmail !== null) onVerifiedChange(null, '')
+    onEmailChange?.()
   }
 
   async function sendCode() {
@@ -106,7 +123,7 @@ export function EmailVerification({
     setCodeError(null)
     setCodeNotice(null)
     try {
-      await requestEmailVerification({ email: target })
+      await requestCode(target)
       if (!mountedRef.current) return
       setSentAt(performance.now())
       setCode('')
@@ -119,7 +136,7 @@ export function EmailVerification({
         // 재발송 대기와 코드 유효 시간을 서버와 맞춘다. 헤더가 없으면 지금 보낸 것으로 본다(60초)
         const waitSec = error.retryAfterSec ?? RESEND_INTERVAL_SEC
         setSentAt(performance.now() - (RESEND_INTERVAL_SEC - waitSec) * 1000)
-        setCodeNotice('이미 보낸 인증 코드가 있습니다. 받은 코드를 입력하거나 잠시 뒤에 다시 받아 주세요.')
+        setCodeNotice(tooFrequentMessage)
       } else if (hasErrorCode(error, 'EMAIL_SEND_FAILED')) {
         setEmailError({ message: '인증 메일을 보내지 못했습니다. 잠시 후 다시 시도해 주세요.' })
       } else if (hasErrorCode(error, 'INVALID_INPUT')) {
@@ -137,8 +154,8 @@ export function EmailVerification({
     setPending('confirm')
     setCodeError(null)
     try {
-      await confirmEmailVerification({ email: target, code })
-      if (mountedRef.current) onVerifiedChange(target)
+      await confirm(target, code)
+      if (mountedRef.current) onVerifiedChange(target, code)
     } catch (error) {
       if (!mountedRef.current) return
       if (hasErrorCode(error, 'INVALID_VERIFICATION_CODE')) {
@@ -159,17 +176,17 @@ export function EmailVerification({
   }
 
   const shownEmailError = emailError?.message ?? serverError
-  const emailErrorId = 'signup-email-error'
-  const codeHelpId = 'signup-code-help'
+  const emailErrorId = `${idPrefix}-email-error`
+  const codeHelpId = `${idPrefix}-code-help`
   const sendLabel = !sent ? '인증 코드 받기' : resendSec > 0 ? `다시 받기 (${resendSec}초)` : '다시 받기'
 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-2">
-        <Label htmlFor="signup-email">이메일</Label>
+        <Label htmlFor={`${idPrefix}-email`}>이메일</Label>
         <div className="flex gap-2">
           <Input
-            id="signup-email"
+            id={`${idPrefix}-email`}
             name="email"
             type="email"
             autoComplete="email"
@@ -193,7 +210,7 @@ export function EmailVerification({
               variant="outline"
               className="shrink-0"
               onClick={() => void sendCode()}
-              disabled={busy || (sent && resendSec > 0)}
+              disabled={busy || !canSend || (sent && resendSec > 0)}
             >
               {pending === 'send' && <Loader2 className="animate-spin" aria-hidden="true" />}
               {sendLabel}
@@ -203,7 +220,7 @@ export function EmailVerification({
         {shownEmailError && (
           <p id={emailErrorId} className="text-xs text-destructive">
             {shownEmailError}{' '}
-            {emailError?.duplicate && (
+            {emailError?.duplicate && onGoLogin && (
               <button type="button" className="font-medium underline underline-offset-2" onClick={onGoLogin}>
                 로그인하기
               </button>
@@ -214,10 +231,10 @@ export function EmailVerification({
 
       {sent && !verified && (
         <div className="flex flex-col gap-2">
-          <Label htmlFor="signup-code">인증 코드</Label>
+          <Label htmlFor={`${idPrefix}-code`}>인증 코드</Label>
           <div className="flex gap-2">
             <Input
-              id="signup-code"
+              id={`${idPrefix}-code`}
               inputMode="numeric"
               autoComplete="one-time-code"
               placeholder="숫자 6자리"
@@ -228,7 +245,7 @@ export function EmailVerification({
                 setCodeError(null)
               }}
               onKeyDown={(e) => {
-                // 가입 폼이 제출되지 않게 Enter는 코드 확인으로 쓴다
+                // 부모 폼이 제출되지 않게 Enter는 코드 확인으로 쓴다
                 if (e.key !== 'Enter') return
                 e.preventDefault()
                 if (CODE_PATTERN.test(code) && !expired && !busy) void confirmCode()
@@ -254,8 +271,7 @@ export function EmailVerification({
           >
             {expired
               ? '인증 코드가 만료되었습니다. 코드를 다시 받아 주세요.'
-              : (codeError ??
-                `${codeNotice ?? '메일로 받은 6자리 코드를 입력하세요.'} 남은 시간 ${formatMinSec(codeSec)}`)}
+              : (codeError ?? `${codeNotice ?? sentMessage} 남은 시간 ${formatMinSec(codeSec)}`)}
           </p>
         </div>
       )}

@@ -1,10 +1,21 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { UpdateUserRequest, UserResponse } from '@/api/types'
 import { routes } from '@/routes'
-import { errorResponse, http, HttpResponse, meResponse, server, signInAsUser, url } from '@/test/server'
+import { getRefreshToken } from '@/auth/token-store'
+import {
+  errorResponse,
+  http,
+  HttpResponse,
+  meResponse,
+  mockSse,
+  server,
+  signInAsUser,
+  tokenResponse,
+  url,
+} from '@/test/server'
 
 const ME_PATH = '/api/v1/users/me'
 
@@ -261,5 +272,100 @@ describe('마이페이지 내 프로필 (/history)', () => {
     expect(await profile.findByText('프로필을 불러오지 못했습니다')).toBeInTheDocument()
     await user.click(profile.getByRole('button', { name: '다시 시도' }))
     expect(await profile.findByLabelText('프로필 정보')).toHaveTextContent('홍길동')
+  })
+})
+
+describe('마이페이지 비밀번호 변경', () => {
+  beforeEach(() => {
+    signInAsUser()
+    server.use(
+      http.get(url('/api/v1/interviews/sessions'), () =>
+        HttpResponse.json({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }),
+      ),
+    )
+  })
+
+  async function openPasswordChange() {
+    const profile = await findProfile()
+    await userEvent.click(await profile.findByRole('button', { name: '비밀번호 변경' }))
+    return within(screen.getByRole('form', { name: '비밀번호 변경' }))
+  }
+
+  async function fill(form: ReturnType<typeof within>, current = 'oldpass12', next = 'newpass12', confirm = next) {
+    await userEvent.type(form.getByLabelText('현재 비밀번호'), current)
+    await userEvent.type(form.getByLabelText('새 비밀번호'), next)
+    await userEvent.type(form.getByLabelText('새 비밀번호 확인'), confirm)
+    await userEvent.click(form.getByRole('button', { name: '비밀번호 바꾸기' }))
+  }
+
+  it('Google로만 가입한 계정(hasPassword false)에는 비밀번호 변경 메뉴가 없다', async () => {
+    serveMe({ ...meResponse, hasPassword: false })
+    renderHistory()
+    const profile = await findProfile()
+    expect(await profile.findByRole('button', { name: '수정' })).toBeInTheDocument()
+    expect(profile.queryByRole('button', { name: '비밀번호 변경' })).not.toBeInTheDocument()
+  })
+
+  it('성공하면 저장 토큰을 지우고 로그인 화면으로 보낸다', async () => {
+    const sse = mockSse()
+    let body: unknown
+    server.use(
+      http.put(url('/api/v1/users/me/password'), async ({ request }) => {
+        body = await request.json()
+        return new HttpResponse(null, { status: 204 })
+      }),
+      http.post(url('/api/v1/auth/logout'), () => new HttpResponse(null, { status: 204 })),
+    )
+    const router = renderHistory()
+    await vi.waitFor(() => expect(sse.connections).toHaveLength(1))
+    // 열린 목 스트림을 로그아웃이 끊으면 undici가 테스트 밖 예외를 낸다. 미리 닫아 둔다 (재연결 전에 로그아웃된다)
+    sse.latest().close()
+    await fill(await openPasswordChange())
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
+    expect(body).toEqual({ currentPassword: 'oldpass12', newPassword: 'newpass12' })
+    expect(getRefreshToken()).toBeNull()
+    expect(await screen.findByText('비밀번호가 바뀌어 다시 로그인해 주세요.')).toBeInTheDocument()
+  })
+
+  it('INVALID_CURRENT_PASSWORD(400)는 현재 비밀번호 아래에 보여주고 로그인을 유지한다', async () => {
+    let refreshed = false
+    server.use(
+      http.put(url('/api/v1/users/me/password'), () =>
+        errorResponse(400, 'INVALID_CURRENT_PASSWORD', '현재 비밀번호가 틀렸습니다'),
+      ),
+    )
+    const router = renderHistory()
+    const form = await openPasswordChange()
+    // 토큰 재발급을 타지 않는다 (복구용 refresh 뒤에 감시한다)
+    server.use(
+      http.post(url('/api/v1/auth/refresh'), () => {
+        refreshed = true
+        return HttpResponse.json(tokenResponse(9))
+      }),
+    )
+    await fill(form)
+    expect(await form.findByText('현재 비밀번호가 올바르지 않습니다.')).toBeInTheDocument()
+    expect(refreshed).toBe(false)
+    expect(router.state.location.pathname).toBe('/history')
+    expect(getRefreshToken()).not.toBeNull()
+  })
+
+  it('ACCOUNT_LOCKED·PASSWORD_NOT_SET을 안내한다', async () => {
+    server.use(http.put(url('/api/v1/users/me/password'), () => errorResponse(423, 'ACCOUNT_LOCKED', '잠김')))
+    renderHistory()
+    const form = await openPasswordChange()
+    await fill(form)
+    expect(await form.findByText(/계정이 30분 동안 잠겼습니다/)).toBeInTheDocument()
+
+    server.use(http.put(url('/api/v1/users/me/password'), () => errorResponse(409, 'PASSWORD_NOT_SET', '없음')))
+    await userEvent.click(form.getByRole('button', { name: '비밀번호 바꾸기' }))
+    expect(await form.findByText('Google로 가입한 계정은 비밀번호가 없어 바꿀 수 없습니다.')).toBeInTheDocument()
+  })
+
+  it('새 비밀번호 확인이 다르면 보내지 않는다', async () => {
+    renderHistory()
+    const form = await openPasswordChange()
+    await fill(form, 'oldpass12', 'newpass12', 'newpass13')
+    expect(await form.findByText('새 비밀번호가 일치하지 않습니다.')).toBeInTheDocument()
   })
 })
