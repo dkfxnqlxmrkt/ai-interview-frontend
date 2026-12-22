@@ -69,26 +69,27 @@ test('로그인 상태 유지를 체크하지 않으면 새 탭에서 다시 로
   page,
   account,
 }) => {
-  async function loginByForm(target: typeof page, rememberMe: boolean) {
-    await target.goto('/login')
+  /** 지금 보이는 로그인 화면에서 로그인하고 afterLogin 경로로 가는지 본다 */
+  async function loginByForm(target: typeof page, rememberMe: boolean, afterLogin: string) {
     const checkbox = target.getByRole('checkbox', { name: '로그인 상태 유지' })
     await expect(checkbox).not.toBeChecked()
     if (rememberMe) await checkbox.check()
     await target.getByLabel('아이디').fill(account.loginId)
     await target.getByLabel('비밀번호').fill(account.password)
     await target.getByRole('button', { name: '로그인', exact: true }).click()
-    await target.waitForURL('**/setup')
+    await target.waitForURL(`**${afterLogin}`)
   }
 
   // 체크 안 함(기본): 새 탭은 로그인 화면으로 간다
-  await loginByForm(page, false)
+  await page.goto('/login')
+  await loginByForm(page, false, '/setup')
   const second = await page.context().newPage()
   await second.goto('/history')
   await second.waitForURL('**/login')
   await expect(second.getByRole('button', { name: '로그인', exact: true })).toBeVisible()
 
-  // 체크: 새 탭에서도 로그인이 유지된다
-  await loginByForm(second, true)
+  // 체크: 보호 화면에서 넘어온 로그인이라 /history로 돌아가고, 새 탭에서도 로그인이 유지된다
+  await loginByForm(second, true, '/history')
   const third = await page.context().newPage()
   await third.goto('/history')
   await expect(third.getByRole('heading', { name: '내 면접 이력' })).toBeVisible()

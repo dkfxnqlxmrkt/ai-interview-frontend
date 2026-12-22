@@ -83,5 +83,5 @@ test('Google 계정 연결: 비밀번호 확인이 성공하면 로그인해 대
   await page.getByRole('button', { name: '연결하고 로그인' }).click()
   await page.waitForURL('**/setup')
   await expect(page.getByRole('heading', { name: '면접 설정 및 장비 점검' })).toBeVisible()
-  expect(body).toEqual({ linkToken: 'e2e-link-token', password: account.password })
+  expect(body).toEqual({ linkToken: 'e2e-link-token', password: account.password, rememberMe: false })
 })
