@@ -281,6 +281,20 @@ export function AuthCard() {
     </Button>
   )
 
+  // Google 버튼이 보이는 곳(로그인·가입, 아이디 찾기)에 함께 둔다
+  const rememberMeCheckbox = (
+    <label className="flex items-center gap-2 self-start text-sm">
+      <input
+        type="checkbox"
+        className="size-4 accent-primary"
+        checked={rememberMe}
+        onChange={(e) => setRememberMe(e.target.checked)}
+        disabled={busy}
+      />
+      로그인 상태 유지
+    </label>
+  )
+
   return (
     <Card className="w-full max-w-md justify-self-center shadow-xl shadow-primary/5 lg:justify-self-end">
       <CardHeader>
@@ -297,7 +311,12 @@ export function AuthCard() {
                   setResetLoginId(loginId)
                   setView('reset-password')
                 }}
-                googleButton={googleButton}
+                googleButton={
+                  <>
+                    {googleButton}
+                    {rememberMeCheckbox}
+                  </>
+                }
               />
             ) : (
               <PasswordResetForm
@@ -321,17 +340,7 @@ export function AuthCard() {
             )}
 
             {googleButton}
-
-            <label className="flex items-center gap-2 self-start text-sm">
-              <input
-                type="checkbox"
-                className="size-4 accent-primary"
-                checked={rememberMe}
-                onChange={(e) => setRememberMe(e.target.checked)}
-                disabled={busy}
-              />
-              로그인 상태 유지
-            </label>
+            {rememberMeCheckbox}
 
             <div className="flex items-center gap-3 text-xs text-muted-foreground">
               <span className="h-px flex-1 bg-border" />

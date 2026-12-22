@@ -62,12 +62,15 @@ function readStorage(): string | null {
   }
 }
 
-/** 한 저장소에만 쓰고 다른 저장소의 토큰은 지운다. target이 null이면 두 곳 모두 지운다 */
-function writeStorage(value: string | null, target: Storage | null) {
+/**
+ * target에 쓴다. removeOthers면 다른 저장소의 토큰은 지운다(로그인). target이 null이면 두 곳 모두 지운다.
+ * 재발급은 removeOthers 없이 쓴다: 다른 탭이 "유지"로 로그인해 둔 localStorage 토큰을 지우면 안 된다.
+ */
+function writeStorage(value: string | null, target: Storage | null, removeOthers = true) {
   for (const storage of storages()) {
     try {
       if (value !== null && storage === target) storage.setItem(REFRESH_TOKEN_KEY, value)
-      else storage.removeItem(REFRESH_TOKEN_KEY)
+      else if (removeOthers) storage.removeItem(REFRESH_TOKEN_KEY)
     } catch {
       // 저장 실패 시 새로고침 후 복구만 안 될 뿐, 현재 탭 동작에는 영향 없음
     }
@@ -111,7 +114,7 @@ export function setTokens(tokens: TokenResponse, rememberMe?: boolean) {
     rememberMe === undefined
       ? (storageHoldingToken() ?? getStorage('localStorage'))
       : getStorage(rememberMe ? 'localStorage' : 'sessionStorage')
-  writeStorage(tokens.refreshToken, target)
+  writeStorage(tokens.refreshToken, target, rememberMe !== undefined)
   emit({ type: 'updated' })
 }
 

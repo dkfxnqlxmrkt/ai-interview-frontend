@@ -33,6 +33,15 @@ describe('token-store 저장소 선택 (로그인 상태 유지)', () => {
     expect([local(), session()]).toEqual(['refresh-4', null])
   })
 
+  it('유지 안 함 탭의 재발급은 다른 탭이 유지로 저장한 localStorage 토큰을 지우지 않는다', () => {
+    setTokens(tokenResponse(1), false)
+    // 다른 탭(sessionStorage는 따로)이 유지로 로그인해 localStorage에 썼다
+    window.localStorage.setItem(REFRESH_TOKEN_KEY, 'other-tab')
+    setTokens(tokenResponse(2))
+    expect([local(), session()]).toEqual(['other-tab', 'refresh-2'])
+    expect(getRefreshToken()).toBe('refresh-2')
+  })
+
   it('배포 전 localStorage에 있던 토큰을 읽고, 재발급해도 localStorage에 둔다', () => {
     window.localStorage.setItem(REFRESH_TOKEN_KEY, 'legacy')
     expect(hasRefreshToken()).toBe(true)
