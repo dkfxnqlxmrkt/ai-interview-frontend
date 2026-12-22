@@ -4,7 +4,7 @@ import type { SignupRequest, TokenResponse, UpdateUserRequest, UserResponse } fr
 import { getMe, updateMe } from '@/api/users'
 import { AuthContext, type AuthContextValue, type AuthStatus } from '@/auth/auth-context'
 import { SignupLoginFailedError } from '@/auth/signup-error'
-import { removeLegacyRefreshToken, subscribeTokens } from '@/auth/token-store'
+import { isLogoutPending, removeLegacyRefreshToken, subscribeTokens } from '@/auth/token-store'
 import { clearAnswerDrafts } from '@/lib/answer-draft'
 
 type AuthState = {
@@ -20,9 +20,9 @@ let restoreInFlight: Promise<UserResponse | null> | null = null
 
 function restoreSession(): Promise<UserResponse | null> {
   if (restoreInFlight === null) {
-    restoreInFlight = authApi
-      .refresh()
-      .then(() => getMe())
+    // 지난 로그아웃이 서버에 닿지 않았으면 쿠키가 남았을 수 있다. 복구하지 않고 로그아웃을 다시 보낸다
+    const restored = isLogoutPending() ? authApi.logout().then(() => null) : authApi.refresh().then(() => getMe())
+    restoreInFlight = restored
       .catch(() => {
         // 인증 실패(쿠키 없음·만료)면 로그아웃 상태. 네트워크·5xx여도 쿠키는 남으므로 다음 새로고침에 다시 복구한다.
         return null

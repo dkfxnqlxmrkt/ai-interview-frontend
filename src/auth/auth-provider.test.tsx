@@ -7,7 +7,14 @@ import type { SignupRequest } from '@/api/types'
 import { AuthProvider } from '@/auth/auth-provider'
 import { useAuth, type AuthContextValue } from '@/auth/auth-context'
 import { isSignupLoginFailedError, SignupLoginFailedError } from '@/auth/signup-error'
-import { clearTokens, getAccessToken, LEGACY_REFRESH_TOKEN_KEY } from '@/auth/token-store'
+import { login } from '@/api/auth'
+import {
+  clearTokens,
+  getAccessToken,
+  isLogoutPending,
+  LEGACY_REFRESH_TOKEN_KEY,
+  LOGOUT_PENDING_KEY,
+} from '@/auth/token-store'
 import { loadAnswerDraft, saveAnswerDraft } from '@/lib/answer-draft'
 import { errorResponse, http, HttpResponse, meResponse, server, tokenResponse, url } from '@/test/server'
 
@@ -130,6 +137,46 @@ describe('AuthProvider', () => {
     await userEvent.click(screen.getByRole('button', { name: '로그아웃' }))
     await waitFor(() => expect(screen.getByText('상태: unauthenticated')).toBeInTheDocument())
     expect(getAccessToken()).toBeNull()
+  })
+
+  it('서버 로그아웃이 실패하면 표시를 남기고, 다음 시작 때 복구 대신 로그아웃을 다시 보낸다', async () => {
+    const calls: string[] = []
+    server.use(
+      http.post(url('/api/v1/auth/refresh'), () => {
+        calls.push('refresh')
+        return HttpResponse.json(tokenResponse(1))
+      }),
+      http.get(url('/api/v1/users/me'), () => HttpResponse.json(meResponse)),
+      http.post(url('/api/v1/auth/logout'), () => {
+        calls.push('logout')
+        return calls.filter((c) => c === 'logout').length === 1
+          ? HttpResponse.error()
+          : new HttpResponse(null, { status: 204 })
+      }),
+    )
+    const first = renderProvider()
+    await screen.findByText('상태: authenticated')
+    await userEvent.click(screen.getByRole('button', { name: '로그아웃' }))
+    await screen.findByText('상태: unauthenticated')
+    expect(isLogoutPending()).toBe(true)
+    first.unmount()
+
+    // 새로고침: 남았을 수 있는 쿠키로 다시 로그인하지 않는다
+    renderProvider()
+    expect(await screen.findByText('상태: unauthenticated')).toBeInTheDocument()
+    await waitFor(() => expect(isLogoutPending()).toBe(false))
+    expect(calls).toEqual(['refresh', 'logout', 'logout'])
+  })
+
+  it('새로 로그인하면 남은 로그아웃 표시를 지운다', async () => {
+    window.localStorage.setItem(LOGOUT_PENDING_KEY, '1')
+    server.use(
+      http.post(url('/api/v1/auth/logout'), () => HttpResponse.error()),
+      http.post(url('/api/v1/auth/login'), () => HttpResponse.json(tokenResponse(1))),
+      http.get(url('/api/v1/users/me'), () => HttpResponse.json(meResponse)),
+    )
+    await login({ loginId: 'tester', password: 'password1!' })
+    expect(isLogoutPending()).toBe(false)
   })
 
   describe('signup', () => {

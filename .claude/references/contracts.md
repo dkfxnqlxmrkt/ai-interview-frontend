@@ -9,7 +9,9 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 | 3-2 REST·SSE API | 38830092 | [3-2. REST·SSE API 명세](https://dkfxnqlxmrkt.atlassian.net/wiki/spaces/AIS/pages/38830092/3-2.+REST+SSE+API) |
 | 5-1 화면 설계서 | 39976964 | [5-1. 화면 구조 및 프로토타입 설계서 (UI/UX)](https://dkfxnqlxmrkt.atlassian.net/wiki/spaces/AIS/pages/39976964/5-1.+UI+UX) |
 
-마지막 동기화: 2026-12-22 (1-1 v6, 2-3 v1, 3-2 v24, 5-1 v10)
+마지막 동기화: 2026-12-22 (1-1 v6, 2-3 v1, 3-2 v24, 5-1 v10). AIS-86 부분만 3-2 v27 1장·5-1 v11 3-1 기준(나머지 절은 v24·v10 그대로)
+
+- 3-2 v27 메시지: "AIS-86: Refresh Token을 HttpOnly 쿠키로, 화면 주소 /api 라우팅, 재사용 유예"
 
 - 3-2 v24 메시지: "AIS-85: 아이디 찾기, 비밀번호 재설정·변경 API (1-8 신설, 1-3·1-5·1-6 수정)"
 

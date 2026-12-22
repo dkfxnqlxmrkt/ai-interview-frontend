@@ -11,6 +11,9 @@ export const LEGACY_REFRESH_TOKEN_KEY = 'ai-interview.refreshToken'
 /** BroadcastChannel이 없을 때 다른 탭에 로그아웃을 알리는 localStorage 신호 키 (값은 시각, 토큰 아님) */
 export const LOGOUT_SIGNAL_KEY = 'ai-interview.logout'
 
+/** 서버 로그아웃이 실패해 쿠키가 남았을 수 있다는 표시 (값은 토큰이 아님). 있으면 시작할 때 복구 대신 로그아웃을 다시 한다 */
+export const LOGOUT_PENDING_KEY = 'ai-interview.logout-pending'
+
 const AUTH_CHANNEL_NAME = 'ai-interview.auth'
 
 /**
@@ -58,7 +61,26 @@ export function getTokenGeneration(): number {
 export function setTokens(tokens: TokenResponse) {
   accessToken = tokens.accessToken
   accessTokenExpiresAt = Date.now() + tokens.expiresIn * 1000
+  // 새로 로그인했으면 남은 로그아웃 표시는 의미가 없다
+  setLogoutPending(false)
   emit({ type: 'updated' })
+}
+
+export function isLogoutPending(): boolean {
+  try {
+    return window.localStorage.getItem(LOGOUT_PENDING_KEY) !== null
+  } catch {
+    return false
+  }
+}
+
+export function setLogoutPending(pending: boolean) {
+  try {
+    if (pending) window.localStorage.setItem(LOGOUT_PENDING_KEY, '1')
+    else window.localStorage.removeItem(LOGOUT_PENDING_KEY)
+  } catch {
+    // 저장소를 쓸 수 없으면 표시 없이 진행한다
+  }
 }
 
 function dropAccessToken(reason: TokenClearReason) {

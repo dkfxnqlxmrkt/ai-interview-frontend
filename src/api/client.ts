@@ -187,7 +187,7 @@ let refreshInFlight: Promise<TokenResponse> | null = null
  */
 export function refreshSession(): Promise<TokenResponse> {
   if (refreshInFlight === null) {
-    refreshInFlight = withRefreshLock(doRefresh).finally(() => {
+    refreshInFlight = withAuthLock(doRefresh).finally(() => {
       refreshInFlight = null
     })
   }
@@ -195,10 +195,12 @@ export function refreshSession(): Promise<TokenResponse> {
 }
 
 /**
- * 여러 탭이 같은 Refresh Token 쿠키로 동시에 갱신하지 않도록 Web Locks API로 직렬화한다 (미지원이면 그냥 실행).
- * 쿠키는 탭이 함께 쓰므로 잠금을 얻은 뒤의 요청에는 앞 탭이 바꾼 새 쿠키가 실린다. 서버 재사용 유예는 겹침 1회만 허용한다.
+ * Refresh Token 쿠키를 바꾸는 요청(갱신·로그인·코드 교환·연결 확인·로그아웃)을 탭 사이에서 Web Locks API로 직렬화한다
+ * (미지원이면 그냥 실행). 쿠키는 탭이 함께 쓰므로 잠금을 얻은 뒤의 요청에는 앞 요청이 바꾼 새 쿠키가 실린다.
+ * 갱신과 로그아웃이 겹치면 서버가 재사용으로 보고 전부 폐기하고, 늦은 갱신 응답은 방금 로그인한 쿠키를 덮어쓴다.
+ * 잠금 안의 작업에서 다시 잠금을 얻지 않는다(교착).
  */
-function withRefreshLock<T>(task: () => Promise<T>): Promise<T> {
+export function withAuthLock<T>(task: () => Promise<T>): Promise<T> {
   if (typeof navigator !== 'undefined' && 'locks' in navigator && navigator.locks) {
     return navigator.locks.request(REFRESH_LOCK_NAME, task)
   }
