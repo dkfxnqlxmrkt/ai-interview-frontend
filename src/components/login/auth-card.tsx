@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
-import { CircleAlert, CircleCheck, Loader2 } from 'lucide-react'
-import { googleLoginUrl } from '@/api/auth'
+import { ArrowLeft, CircleAlert, CircleCheck, Loader2 } from 'lucide-react'
+import { confirmEmailVerification, googleLoginUrl, requestEmailVerification } from '@/api/auth'
 import { errorMessage, hasErrorCode, isApiError } from '@/api/errors'
 import { useAuth } from '@/auth/auth-context'
 import { isSignupLoginFailedError, SIGNUP_LOGIN_FAILED_MESSAGE } from '@/auth/signup-error'
@@ -9,6 +9,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { FindLoginIdForm, PasswordResetForm } from '@/components/login/account-recovery'
 import { AuthField } from '@/components/login/auth-field'
 import { EmailVerification } from '@/components/login/email-verification'
 import { GoogleIcon } from '@/components/login/google-icon'
@@ -20,6 +21,18 @@ import {
 } from '@/components/login/login-redirect'
 
 type AuthTab = 'login' | 'signup'
+
+/** 로그인·가입 탭, 아이디 찾기, 비밀번호 찾기 (5-1 문서 3-1) */
+type AuthView = 'auth' | 'find-id' | 'reset-password'
+
+const HEADERS: Record<AuthTab | Exclude<AuthView, 'auth'>, { title: string; description: string }> = {
+  login: { title: '다시 오신 걸 환영해요', description: '로그인하고 면접 연습을 이어가세요.' },
+  signup: { title: '계정 만들기', description: '1분이면 첫 모의 면접을 시작할 수 있어요.' },
+  'find-id': { title: '아이디 찾기', description: '가입할 때 쓴 이메일로 인증 코드를 받아 아이디를 확인하세요.' },
+  'reset-password': { title: '비밀번호 찾기', description: '아이디와 가입 이메일로 인증한 뒤 새 비밀번호를 정하세요.' },
+}
+
+const PASSWORD_RESET_MESSAGE = '비밀번호를 바꿨습니다. 다른 기기에서도 로그아웃됩니다. 새 비밀번호로 로그인해 주세요.'
 
 type FormAlert = {
   title: string
@@ -95,12 +108,15 @@ export function AuthCard() {
   const { loginWithPassword, signup } = useAuth()
 
   const [tab, setTab] = useState<AuthTab>('login')
+  const [view, setView] = useState<AuthView>('auth')
+  /** 아이디 찾기에서 비밀번호 찾기로 넘어갈 때 미리 채울 아이디 */
+  const [resetLoginId, setResetLoginId] = useState('')
   const [pending, setPending] = useState<'google' | 'local' | null>(null)
   const [formAlert, setFormAlert] = useState<FormAlert | null>(null)
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
-  // 가입은 됐지만 자동 로그인만 실패했을 때 로그인 탭에 보여줄 안내와 미리 채울 아이디
+  // 로그인 탭 안내(가입은 됐지만 자동 로그인만 실패, 비밀번호 재설정 완료)와 미리 채울 아이디
   // (안내는 다음 제출·탭 전환 때 지우고, 미리 채운 아이디는 유지한다. seq가 바뀌면 입력을 다시 마운트해 값을 채운다)
-  const [signupNotice, setSignupNotice] = useState(false)
+  const [loginNotice, setLoginNotice] = useState<string | null>(null)
   const [loginIdPrefill, setLoginIdPrefill] = useState({ loginId: '', seq: 0 })
   const [focusLoginPassword, setFocusLoginPassword] = useState(false)
   // 가입은 이 이메일로 인증을 마친 뒤에만 보낸다 (3-2 문서 1-6)
@@ -121,15 +137,15 @@ export function AuthCard() {
 
   // 로그인 탭으로 전환된 뒤 비밀번호 입력에 포커스한다
   useEffect(() => {
-    if (!focusLoginPassword || tab !== 'login') return
+    if (!focusLoginPassword || tab !== 'login' || view !== 'auth') return
     loginPasswordRef.current?.focus()
     setFocusLoginPassword(false)
-  }, [focusLoginPassword, tab])
+  }, [focusLoginPassword, tab, view])
 
   function clearErrors() {
     setFormAlert(null)
     setFieldErrors({})
-    setSignupNotice(false)
+    setLoginNotice(null)
     if (oauthError !== null) {
       setSearchParams(
         (prev) => {
@@ -153,7 +169,22 @@ export function AuthCard() {
     setVerifiedEmail(null)
     setFormAlert(null)
     setFieldErrors({})
-    setSignupNotice(false)
+    setLoginNotice(null)
+  }
+
+  function openView(next: AuthView) {
+    handleTabChange('login')
+    setView(next)
+  }
+
+  /** 아이디 찾기·비밀번호 재설정을 마치고 로그인 탭으로 돌아간다 */
+  function backToLogin(loginId: string, notice: string | null) {
+    openView('auth')
+    setLoginNotice(notice)
+    if (loginId !== '') {
+      setLoginIdPrefill((prev) => ({ loginId, seq: prev.seq + 1 }))
+      setFocusLoginPassword(true)
+    }
   }
 
   function startGoogleLogin() {
@@ -174,7 +205,7 @@ export function AuthCard() {
         // 가입은 완료됐으므로 가입 폼 에러 대신 로그인 탭으로 안내한다
         setTab('login')
         setVerifiedEmail(null)
-        setSignupNotice(true)
+        setLoginNotice(SIGNUP_LOGIN_FAILED_MESSAGE)
         setLoginIdPrefill((prev) => ({ loginId: error.loginId, seq: prev.seq + 1 }))
         setFocusLoginPassword(true)
         setPending(null)
@@ -222,159 +253,224 @@ export function AuthCard() {
   }
 
   const busy = pending !== null
+  const header = HEADERS[view === 'auth' ? tab : view]
+
+  const googleButton = (
+    <Button
+      size="lg"
+      variant="outline"
+      className="h-11 w-full gap-2.5 border-primary/30 text-base font-medium shadow-sm"
+      onClick={startGoogleLogin}
+      disabled={busy}
+      aria-busy={pending === 'google' || undefined}
+    >
+      {pending === 'google' ? (
+        <Loader2 className="size-5 animate-spin" aria-hidden="true" />
+      ) : (
+        <GoogleIcon className="size-5" />
+      )}
+      {pending === 'google' ? 'Google로 이동 중...' : 'Google로 계속하기'}
+    </Button>
+  )
 
   return (
     <Card className="w-full max-w-md justify-self-center shadow-xl shadow-primary/5 lg:justify-self-end">
       <CardHeader>
-        <CardTitle className="text-xl">{tab === 'login' ? '다시 오신 걸 환영해요' : '계정 만들기'}</CardTitle>
-        <CardDescription>
-          {tab === 'login' ? '로그인하고 면접 연습을 이어가세요.' : '1분이면 첫 모의 면접을 시작할 수 있어요.'}
-        </CardDescription>
+        <CardTitle className="text-xl">{header.title}</CardTitle>
+        <CardDescription>{header.description}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
-        {oauthError !== null && (
-          <Alert variant="destructive">
-            <CircleAlert aria-hidden="true" />
-            <AlertTitle>Google 로그인 실패</AlertTitle>
-            <AlertDescription>{oauthErrorMessage(oauthError)}</AlertDescription>
-          </Alert>
-        )}
-
-        <Button
-          size="lg"
-          variant="outline"
-          className="h-11 w-full gap-2.5 border-primary/30 text-base font-medium shadow-sm"
-          onClick={startGoogleLogin}
-          disabled={busy}
-          aria-busy={pending === 'google' || undefined}
-        >
-          {pending === 'google' ? (
-            <Loader2 className="size-5 animate-spin" aria-hidden="true" />
-          ) : (
-            <GoogleIcon className="size-5" />
-          )}
-          {pending === 'google' ? 'Google로 이동 중...' : 'Google로 계속하기'}
-        </Button>
-
-        <div className="flex items-center gap-3 text-xs text-muted-foreground">
-          <span className="h-px flex-1 bg-border" />
-          또는 아이디로 {tab === 'login' ? '로그인' : '가입'}
-          <span className="h-px flex-1 bg-border" />
-        </div>
-
-        <Tabs value={tab} onValueChange={(v) => handleTabChange(v as AuthTab)}>
-          <TabsList className="w-full">
-            <TabsTrigger value="login" disabled={busy}>
-              로그인
-            </TabsTrigger>
-            <TabsTrigger value="signup" disabled={busy}>
-              회원가입
-            </TabsTrigger>
-          </TabsList>
-
-          {formAlert && (
-            <Alert variant="destructive" className="mt-4">
-              <CircleAlert aria-hidden="true" />
-              <AlertTitle>{formAlert.title}</AlertTitle>
-              <AlertDescription>
-                <p>{formAlert.message}</p>
-                {formAlert.traceId && (
-                  <p className="font-mono text-xs text-muted-foreground">문의 코드: {formAlert.traceId}</p>
-                )}
-              </AlertDescription>
-            </Alert>
-          )}
-
-          <TabsContent value="login" className="flex flex-col gap-4 pt-4">
-            {signupNotice && (
-              <Alert role="status">
-                <CircleCheck aria-hidden="true" className="text-primary" />
-                <AlertDescription>{SIGNUP_LOGIN_FAILED_MESSAGE}</AlertDescription>
+        {view !== 'auth' ? (
+          <>
+            {view === 'find-id' ? (
+              <FindLoginIdForm
+                onLogin={(loginId) => backToLogin(loginId, null)}
+                onResetPassword={(loginId) => {
+                  setResetLoginId(loginId)
+                  setView('reset-password')
+                }}
+                googleButton={googleButton}
+              />
+            ) : (
+              <PasswordResetForm
+                initialLoginId={resetLoginId}
+                onDone={(loginId) => backToLogin(loginId, PASSWORD_RESET_MESSAGE)}
+              />
+            )}
+            <Button variant="ghost" className="self-start" onClick={() => backToLogin('', null)} disabled={busy}>
+              <ArrowLeft aria-hidden="true" />
+              로그인으로 돌아가기
+            </Button>
+          </>
+        ) : (
+          <>
+            {oauthError !== null && (
+              <Alert variant="destructive">
+                <CircleAlert aria-hidden="true" />
+                <AlertTitle>Google 로그인 실패</AlertTitle>
+                <AlertDescription>{oauthErrorMessage(oauthError)}</AlertDescription>
               </Alert>
             )}
-            <form onSubmit={handleLogin} className="flex flex-col gap-4" aria-busy={pending === 'local' || undefined}>
-              <AuthField
-                {...fieldProps('login', 'loginId')}
-                label="아이디"
-                key={loginIdPrefill.seq}
-                defaultValue={loginIdPrefill.loginId}
-                autoComplete="username"
-                placeholder="아이디를 입력하세요"
-                required
-              />
-              <AuthField
-                {...fieldProps('login', 'password')}
-                label="비밀번호"
-                ref={loginPasswordRef}
-                type="password"
-                autoComplete="current-password"
-                placeholder="비밀번호를 입력하세요"
-                required
-              />
-              <Button type="submit" size="lg" className="h-10 w-full" disabled={busy}>
-                {pending === 'local' && <Loader2 className="animate-spin" aria-hidden="true" />}
-                {pending === 'local' ? '로그인 중...' : '로그인'}
-              </Button>
-            </form>
-          </TabsContent>
 
-          <TabsContent value="signup" className="pt-4">
-            <form onSubmit={handleSignup} className="flex flex-col gap-4" aria-busy={pending === 'local' || undefined}>
-              <AuthField
-                {...fieldProps('signup', 'name')}
-                label="이름"
-                autoComplete="name"
-                placeholder="홍길동"
-                required
-              />
-              <AuthField
-                {...fieldProps('signup', 'loginId')}
-                label="아이디"
-                autoComplete="username"
-                placeholder="영문, 숫자, _ 4~50자"
-                maxLength={50}
-                required
-              />
-              <EmailVerification
-                verifiedEmail={verifiedEmail}
-                onVerifiedChange={(email) => {
-                  setVerifiedEmail(email)
-                  // 다시 인증했으면 지난 가입 요청의 이메일 오류(EMAIL_NOT_VERIFIED 등)를 지운다
-                  if (email !== null) clearFieldError('email')
-                }}
-                serverError={fieldErrors.email}
-                onEmailChange={() => clearFieldError('email')}
-                onGoLogin={() => handleTabChange('login')}
-                disabled={busy}
-              />
-              <AuthField
-                {...fieldProps('signup', 'password')}
-                label="비밀번호"
-                type="password"
-                autoComplete="new-password"
-                placeholder="8~64자"
-                minLength={8}
-                maxLength={64}
-                required
-              />
-              <Button
-                type="submit"
-                size="lg"
-                className="h-10 w-full"
-                disabled={busy || verifiedEmail === null}
-                aria-describedby={verifiedEmail === null ? 'signup-verify-hint' : undefined}
-              >
-                {pending === 'local' && <Loader2 className="animate-spin" aria-hidden="true" />}
-                {pending === 'local' ? '가입 중...' : '가입하기'}
-              </Button>
-              {verifiedEmail === null && (
-                <p id="signup-verify-hint" className="text-center text-xs text-muted-foreground">
-                  이메일 인증을 마치면 가입할 수 있어요.
-                </p>
+            {googleButton}
+
+            <div className="flex items-center gap-3 text-xs text-muted-foreground">
+              <span className="h-px flex-1 bg-border" />
+              또는 아이디로 {tab === 'login' ? '로그인' : '가입'}
+              <span className="h-px flex-1 bg-border" />
+            </div>
+
+            <Tabs value={tab} onValueChange={(v) => handleTabChange(v as AuthTab)}>
+              <TabsList className="w-full">
+                <TabsTrigger value="login" disabled={busy}>
+                  로그인
+                </TabsTrigger>
+                <TabsTrigger value="signup" disabled={busy}>
+                  회원가입
+                </TabsTrigger>
+              </TabsList>
+
+              {formAlert && (
+                <Alert variant="destructive" className="mt-4">
+                  <CircleAlert aria-hidden="true" />
+                  <AlertTitle>{formAlert.title}</AlertTitle>
+                  <AlertDescription>
+                    <p>{formAlert.message}</p>
+                    {formAlert.traceId && (
+                      <p className="font-mono text-xs text-muted-foreground">문의 코드: {formAlert.traceId}</p>
+                    )}
+                  </AlertDescription>
+                </Alert>
               )}
-            </form>
-          </TabsContent>
-        </Tabs>
+
+              <TabsContent value="login" className="flex flex-col gap-4 pt-4">
+                {loginNotice && (
+                  <Alert role="status">
+                    <CircleCheck aria-hidden="true" className="text-primary" />
+                    <AlertDescription>{loginNotice}</AlertDescription>
+                  </Alert>
+                )}
+                <form
+                  onSubmit={handleLogin}
+                  className="flex flex-col gap-4"
+                  aria-busy={pending === 'local' || undefined}
+                >
+                  <AuthField
+                    {...fieldProps('login', 'loginId')}
+                    label="아이디"
+                    key={loginIdPrefill.seq}
+                    defaultValue={loginIdPrefill.loginId}
+                    autoComplete="username"
+                    placeholder="아이디를 입력하세요"
+                    required
+                  />
+                  <AuthField
+                    {...fieldProps('login', 'password')}
+                    label="비밀번호"
+                    ref={loginPasswordRef}
+                    type="password"
+                    autoComplete="current-password"
+                    placeholder="비밀번호를 입력하세요"
+                    required
+                  />
+                  <Button type="submit" size="lg" className="h-10 w-full" disabled={busy}>
+                    {pending === 'local' && <Loader2 className="animate-spin" aria-hidden="true" />}
+                    {pending === 'local' ? '로그인 중...' : '로그인'}
+                  </Button>
+                </form>
+                <div className="flex justify-center gap-3 text-sm text-muted-foreground">
+                  <button
+                    type="button"
+                    className="underline-offset-2 hover:underline"
+                    onClick={() => {
+                      setResetLoginId('')
+                      openView('find-id')
+                    }}
+                    disabled={busy}
+                  >
+                    아이디 찾기
+                  </button>
+                  <span aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    className="underline-offset-2 hover:underline"
+                    onClick={() => {
+                      setResetLoginId('')
+                      openView('reset-password')
+                    }}
+                    disabled={busy}
+                  >
+                    비밀번호 찾기
+                  </button>
+                </div>
+              </TabsContent>
+
+              <TabsContent value="signup" className="pt-4">
+                <form
+                  onSubmit={handleSignup}
+                  className="flex flex-col gap-4"
+                  aria-busy={pending === 'local' || undefined}
+                >
+                  <AuthField
+                    {...fieldProps('signup', 'name')}
+                    label="이름"
+                    autoComplete="name"
+                    placeholder="홍길동"
+                    required
+                  />
+                  <AuthField
+                    {...fieldProps('signup', 'loginId')}
+                    label="아이디"
+                    autoComplete="username"
+                    placeholder="영문, 숫자, _ 4~50자"
+                    maxLength={50}
+                    required
+                  />
+                  <EmailVerification
+                    idPrefix="signup"
+                    requestCode={(email) => requestEmailVerification({ email })}
+                    confirmCode={(email, code) => confirmEmailVerification({ email, code })}
+                    verifiedEmail={verifiedEmail}
+                    onVerifiedChange={(email) => {
+                      setVerifiedEmail(email)
+                      // 다시 인증했으면 지난 가입 요청의 이메일 오류(EMAIL_NOT_VERIFIED 등)를 지운다
+                      if (email !== null) clearFieldError('email')
+                    }}
+                    serverError={fieldErrors.email}
+                    onEmailChange={() => clearFieldError('email')}
+                    onGoLogin={() => handleTabChange('login')}
+                    disabled={busy}
+                  />
+                  <AuthField
+                    {...fieldProps('signup', 'password')}
+                    label="비밀번호"
+                    type="password"
+                    autoComplete="new-password"
+                    placeholder="8~64자"
+                    minLength={8}
+                    maxLength={64}
+                    required
+                  />
+                  <Button
+                    type="submit"
+                    size="lg"
+                    className="h-10 w-full"
+                    disabled={busy || verifiedEmail === null}
+                    aria-describedby={verifiedEmail === null ? 'signup-verify-hint' : undefined}
+                  >
+                    {pending === 'local' && <Loader2 className="animate-spin" aria-hidden="true" />}
+                    {pending === 'local' ? '가입 중...' : '가입하기'}
+                  </Button>
+                  {verifiedEmail === null && (
+                    <p id="signup-verify-hint" className="text-center text-xs text-muted-foreground">
+                      이메일 인증을 마치면 가입할 수 있어요.
+                    </p>
+                  )}
+                </form>
+              </TabsContent>
+            </Tabs>
+          </>
+        )}
       </CardContent>
     </Card>
   )
