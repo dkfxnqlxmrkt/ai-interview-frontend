@@ -4,8 +4,11 @@ import { apiFetch, apiUrl, refreshSession } from '@/api/client'
 import type {
   EmailVerificationConfirmRequest,
   EmailVerificationRequest,
+  LoginIdRecoveryResponse,
   LoginRequest,
   OAuthLinkRequest,
+  PasswordResetCompleteRequest,
+  PasswordResetRequest,
   SignupRequest,
   SignupResponse,
   TokenResponse,
@@ -26,6 +29,44 @@ export function requestEmailVerification(request: EmailVerificationRequest): Pro
  */
 export function confirmEmailVerification(request: EmailVerificationConfirmRequest): Promise<void> {
   return apiFetch<void>('/api/v1/auth/email-verifications/confirm', { method: 'POST', body: request, auth: false })
+}
+
+/**
+ * 아이디 찾기 코드 요청 (204, 3-2 문서 1-8). 가입 여부와 관계없이 같은 응답이고, 메일은 응답 뒤 비동기로 간다.
+ * 실패: INVALID_INPUT(400), EMAIL_VERIFICATION_TOO_FREQUENT(429, Retry-After)
+ */
+export function requestLoginIdRecovery(request: EmailVerificationRequest): Promise<void> {
+  return apiFetch<void>('/api/v1/auth/login-id-recovery', { method: 'POST', body: request, auth: false })
+}
+
+/**
+ * 아이디 찾기 코드 확인 (200). 코드는 1회용이다.
+ * 실패: INVALID_INPUT·INVALID_VERIFICATION_CODE·VERIFICATION_CODE_EXPIRED(400), VERIFICATION_ATTEMPTS_EXCEEDED(429)
+ */
+export function confirmLoginIdRecovery(request: EmailVerificationConfirmRequest): Promise<LoginIdRecoveryResponse> {
+  return apiFetch<LoginIdRecoveryResponse>('/api/v1/auth/login-id-recovery/confirm', {
+    method: 'POST',
+    body: request,
+    auth: false,
+  })
+}
+
+/** 비밀번호 재설정 코드 요청 (204). 아이디·이메일이 같은 계정일 때만 메일이 가고 응답은 항상 같다. 실패는 아이디 찾기와 같음 */
+export function requestPasswordReset(request: PasswordResetRequest): Promise<void> {
+  return apiFetch<void>('/api/v1/auth/password-reset', { method: 'POST', body: request, auth: false })
+}
+
+/** 비밀번호 재설정 코드 확인 (204). 실패는 아이디 찾기 확인과 같음 */
+export function confirmPasswordReset(request: EmailVerificationConfirmRequest): Promise<void> {
+  return apiFetch<void>('/api/v1/auth/password-reset/confirm', { method: 'POST', body: request, auth: false })
+}
+
+/**
+ * 새 비밀번호 설정 (204). 확인한 코드를 다시 보낸다. 성공하면 모든 기기의 Refresh Token이 폐기되고 잠금이 풀린다.
+ * 실패: INVALID_INPUT(400), VERIFICATION_CODE_EXPIRED(400, 확인 안 했거나 확인 후 30분 지남), INVALID_VERIFICATION_CODE(400)
+ */
+export function completePasswordReset(request: PasswordResetCompleteRequest): Promise<void> {
+  return apiFetch<void>('/api/v1/auth/password-reset/complete', { method: 'POST', body: request, auth: false })
 }
 
 /** 회원가입. 이메일 인증을 먼저 마쳐야 한다(아니면 400 EMAIL_NOT_VERIFIED). 토큰은 발급되지 않는다 (가입 후 login 필요) */

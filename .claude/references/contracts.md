@@ -9,9 +9,9 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 | 3-2 REST·SSE API | 38830092 | [3-2. REST·SSE API 명세](https://dkfxnqlxmrkt.atlassian.net/wiki/spaces/AIS/pages/38830092/3-2.+REST+SSE+API) |
 | 5-1 화면 설계서 | 39976964 | [5-1. 화면 구조 및 프로토타입 설계서 (UI/UX)](https://dkfxnqlxmrkt.atlassian.net/wiki/spaces/AIS/pages/39976964/5-1.+UI+UX) |
 
-마지막 동기화: 2026-12-22 (1-1 v6, 2-3 v1, 3-2 v23, 5-1 v9)
+마지막 동기화: 2026-12-22 (1-1 v6, 2-3 v1, 3-2 v24, 5-1 v10)
 
-- 3-2 v23 메시지: "AIS-84: 재발송 간격 Retry-After 헤더, 동시 요청 시 한 번만 발송"
+- 3-2 v24 메시지: "AIS-85: 아이디 찾기, 비밀번호 재설정·변경 API (1-8 신설, 1-3·1-5·1-6 수정)"
 
 - 3-2 v22 메시지: "AIS-84: 가입 이메일 인증과 Google 계정 연결 비밀번호 확인 추가"
 - 5-1 v9 메시지: "AIS-84: 회원가입 이메일 인증 코드, Google 계정 연결 비밀번호 확인 화면 추가"
@@ -106,6 +106,7 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 | 400 | `INVALID_VERIFICATION_CODE` | 가입 인증 코드 틀림 (2-4) | 코드 입력란 아래 안내 |
 | 400 | `VERIFICATION_CODE_EXPIRED` | 코드 10분 지남·요청한 적 없음 | 코드 다시 받기 안내 |
 | 400 | `EMAIL_NOT_VERIFIED` | 가입 시 인증 안 됨·인증 후 30분 지남 | 다시 인증 |
+| 400 | `INVALID_CURRENT_PASSWORD` | 비밀번호 변경의 현재 비밀번호 틀림 (2-6). 로그인 실패 횟수와 같이 셈. 401이 아니라 토큰 갱신을 타지 않는다 | 현재 비밀번호 입력란 아래 |
 | 401 | `UNAUTHORIZED` | 토큰 없음 | 로그인으로 |
 | 401 | `INVALID_TOKEN` | 만료·위조·폐기 | refresh 후 재시도, 실패 시 로그인으로 |
 | 401 | `INVALID_CREDENTIALS` | 아이디·비밀번호 불일치 | 로그인 폼 에러 |
@@ -117,6 +118,7 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 | 404 | `QA_LOG_NOT_FOUND` | `qaLogId`가 그 세션 문항이 아님 | |
 | 405 | `METHOD_NOT_ALLOWED` | | |
 | 409 | `DUPLICATE_LOGIN_ID`, `DUPLICATE_EMAIL`, `DUPLICATE_PHONE_NUMBER` | 회원가입·프로필 중복. 코드 요청의 `DUPLICATE_EMAIL`은 이미 가입된 이메일, Google 연결의 `DUPLICATE_EMAIL`은 그 사이 다른 Google 계정이 연결됨 | 필드 에러로 표시 (코드 요청은 로그인 탭 안내) |
+| 409 | `PASSWORD_NOT_SET` | Google로만 가입한 계정의 비밀번호 변경 (2-6) | 안내 (메뉴는 `hasPassword` false면 숨김) |
 | 409 | `OAUTH2_EMAIL_NOT_VERIFIED` | Google이 이메일 인증을 확인하지 않아 가입·연결 불가 (`?error=`로 옴) | 로그인 화면 안내 |
 | 409 | `INVALID_SESSION_STATUS` | 현재 세션 상태에서 불가 (진행 중 아닌 세션에 답변·다음 질문, `COMPLETED`·`NO_ANSWER`·`ABANDONED` 세션 종료) | 세션 상태 재조회 후 안내 |
 | 409 | `ANSWER_ALREADY_SUBMITTED` | 이미 답변한 문항 | 중복 제출로 보고 다음 단계로 진행 |
@@ -153,8 +155,14 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 | `GET /oauth2/authorization/google` | Public | 브라우저 이동 (XHR 아님) | 프론트 `/oauth2/callback?code=...` 리다이렉트 |
 | `POST /api/v1/auth/oauth2/token` | Public | `{code}` | `200` 토큰 응답. 코드 1회용 |
 | `POST /api/v1/auth/oauth2/link` | Public | `{linkToken, password}` | `200` 토큰 응답 (2-5) |
+| `POST /api/v1/auth/login-id-recovery` | Public | `{email}` | `204` 가입 여부와 관계없이 같음 (2-6) |
+| `POST /api/v1/auth/login-id-recovery/confirm` | Public | `{email, code}` | `200` `{loginId: string\|null, oauthProviders: string[]}` (2-6) |
+| `POST /api/v1/auth/password-reset` | Public | `{loginId, email}` | `204` 둘이 같은 계정일 때만 메일, 응답은 항상 같음 (2-6) |
+| `POST /api/v1/auth/password-reset/confirm` | Public | `{email, code}` | `204` 코드 확인만 (2-6) |
+| `POST /api/v1/auth/password-reset/complete` | Public | `{email, code, newPassword}` | `204` 확인한 코드를 다시 보냄 (2-6) |
 | `GET /api/v1/users/me` | `ROLE_USER` | | `200` 프로필 (2-2) |
 | `PATCH /api/v1/users/me` | `ROLE_USER` | `{name?, phoneNumber?, birthDate?, gender?}` JSON Merge Patch (생략 = 변경 없음, `null` = 삭제) | `200` 프로필 (2-2) |
+| `PUT /api/v1/users/me/password` | `ROLE_USER` | `{currentPassword, newPassword}` | `204` (2-6) |
 
 ### 2-1. Google 로그인 흐름 (3-2 문서 1-2, 2-3 문서 2-1)
 
@@ -181,12 +189,14 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
   "gender": "M",
   "role": "ROLE_USER",
   "createdAt": "2026-12-01T09:00:00",
-  "oauthConnections": [{ "provider": "GOOGLE", "connectedAt": "2026-12-12T13:33:10.123456" }]
+  "oauthConnections": [{ "provider": "GOOGLE", "connectedAt": "2026-12-12T13:33:10.123456" }],
+  "hasPassword": true
 }
 ```
 
 - `phoneNumber`·`birthDate`(`YYYY-MM-DD`)·`gender`(`M` | `F`): nullable (입력하지 않았거나 삭제했으면 `null`)
 - `role`: `ROLE_USER` | `ROLE_ADMIN`
+- `hasPassword`(필수, 3-2 v24): 비밀번호가 있는지. Google로만 가입한 계정이면 `false` → 마이페이지 비밀번호 변경 메뉴를 숨긴다
 - `PATCH` 검증: `name` 1~100자, `phoneNumber` 숫자와 `-` 9~20자, `birthDate` 과거 날짜, `gender` `M`·`F` → 위반 시 `400 INVALID_INPUT`(예: `{"field":"gender","message":"M 또는 F여야 합니다."}`), 전화번호를 바꿀 때 중복이면 `409 DUPLICATE_PHONE_NUMBER`
 - `PATCH`는 JSON Merge Patch다(3-2 v17). 바꾸지 않을 항목은 요청에서 빼고, `phoneNumber`·`birthDate`·`gender`에 `null`을 보내면 삭제한다. `name`은 `null`이면 `400 INVALID_INPUT`. 빈 문자열은 검증 위반. `GET`·`PATCH` 응답 형식은 같다.
 - `oauthConnections`: 소셜 연동 목록. `provider`는 제공자 이름(`GOOGLE` 등), `connectedAt`은 오프셋 없는 LocalDateTime(소수 초 포함 가능). 연동일 오름차순, 없으면 항상 `[]`(null 아님). 소셜 식별자는 내려주지 않는다. 연동 추가·해제 API 없음(표시만)
@@ -217,6 +227,16 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 - 같은 Google 계정이 연결된 사용자가 없고 같은 이메일의 사용자가 있을 때: Gmail·회사용(`hd`) 계정은 바로 연결(`?code=`), 그 밖은 `?linkToken=`(256비트 Base64URL, 유효 10분, 쿼리에 이메일·아이디 없음)
 - 프론트는 비밀번호 확인 화면에서 `POST /auth/oauth2/link {linkToken, password}` → `200` 토큰 응답. 연결한 뒤에는 다시 묻지 않음
 - `401 INVALID_OAUTH2_LINK_TOKEN`(Google 로그인 다시), `401 INVALID_CREDENTIALS`(토큰은 남아 재입력 가능), `423 ACCOUNT_LOCKED`, `409 DUPLICATE_EMAIL`(그 사이 다른 Google 계정이 연결됨)
+
+
+### 2-6. 아이디 찾기·비밀번호 재설정·변경 (3-2 문서 1-8, AIS-85)
+
+- 코드 규칙(6자리, 10분, 5회, 재발송 60초 + `Retry-After`)과 오류 코드는 가입 인증(2-4)과 같다. 용도(가입·아이디 찾기·재설정)별로 따로 센다. 없는 이메일·불일치로 확인하면 `INVALID_VERIFICATION_CODE`
+- 코드 요청은 가입 여부·일치 여부와 관계없이 같은 응답(429 포함). 메일은 응답 뒤 비동기로 가고 `503 EMAIL_SEND_FAILED`는 오지 않는다 → 화면은 "가입된 이메일이면(아이디와 이메일이 맞으면) 코드를 보냈습니다", 메일이 안 오면 60초 뒤 다시 받기
+- 아이디 찾기 확인 응답의 `loginId`가 `null`이면 Google 전용 계정(`oauthProviders: ["GOOGLE"]`) → "Google로 로그인하세요". 코드는 1회용
+- 재설정 `complete`는 확인한 코드를 다시 보낸다. 확인 안 했거나 확인 후 30분 지나면 `400 VERIFICATION_CODE_EXPIRED`. `newPassword` 8~64자(위반 `400 INVALID_INPUT`). 성공하면 모든 Refresh Token 폐기, 로그인 잠금 해제
+- 비밀번호 변경: `400 INVALID_CURRENT_PASSWORD`, `423 ACCOUNT_LOCKED`(5회), `409 PASSWORD_NOT_SET`. 성공하면 현재 기기 포함 모든 Refresh Token 폐기 → 저장 토큰을 지우고 로그인 화면으로. Access Token은 만료까지 유효
+- 메일 제목(E2E): `[AI 면접] 아이디 찾기 인증 코드`, `[AI 면접] 비밀번호 재설정 인증 코드`, 가입은 `[AI 면접] 가입 인증 코드`
 
 ---
 
@@ -475,6 +495,7 @@ IN_PROGRESS ──시작 후 24시간 경과──▶ ABANDONED (최종)
 - 예외: `INVALID_CREDENTIALS`, `ACCOUNT_LOCKED`(423), 회원가입 `INVALID_INPUT` `fieldErrors`·`DUPLICATE_*`, OAuth `?error=` 리다이렉트, `INVALID_AUTHORIZATION_CODE`
 - 회원가입 이메일 인증(AIS-84): **인증 코드 받기** → 코드 입력란·남은 유효 시간(10분) → **확인**. 인증을 마쳐야 **가입하기**가 켜지고, 인증 후 이메일을 바꾸면 다시 인증. 재발송은 60초 동안 끄고 남은 초 표시. 틀린 코드는 입력란 아래, 만료·5회 실패는 다시 받기, `DUPLICATE_EMAIL`은 로그인 탭 안내, `EMAIL_SEND_FAILED`는 잠시 후 재시도, `EMAIL_NOT_VERIFIED`는 다시 인증
 - Google 계정 연결(AIS-84, `/oauth2/callback?linkToken=`): "이미 이 이메일로 가입한 계정이 있습니다. 기존 계정의 비밀번호를 입력하면 Google 계정을 연결합니다" → 성공하면 로그인. `INVALID_CREDENTIALS`는 같은 화면 재입력, `ACCOUNT_LOCKED` 잠금 안내, `INVALID_OAUTH2_LINK_TOKEN`은 Google 로그인 다시. 취소하면 로그인 화면
+- 아이디 찾기·비밀번호 찾기(AIS-85): 로그인 폼 아래 링크. 코드 입력·남은 시간·재발송·코드 오류 안내는 가입과 같음. 아이디 찾기는 아이디 표시 + 로그인·비밀번호 찾기 버튼(Google 전용이면 Google로 계속하기). 비밀번호 찾기는 아이디·이메일 → 코드 → 새 비밀번호·확인 → *"비밀번호를 바꿨습니다. 다른 기기에서도 로그아웃됩니다"* 후 로그인 탭
 
 ### `/setup` (5-1 문서 3-2)
 - 입력: 희망 직무 `occupation`(직군 코드 7개), 경력 `experience` 토글(`NEW` 신입 / `EXPERIENCED` 경력)
@@ -510,6 +531,7 @@ IN_PROGRESS ──시작 후 24시간 경과──▶ ABANDONED (최종)
 
 ### `/history` (5-1 문서 3-5)
 - 내 프로필: 이름·이메일·소셜 연동 정보 조회·수정 (`GET`/`PATCH /users/me`)
+- 비밀번호 변경(AIS-85): 현재·새·새 확인 → `PUT /users/me/password`. `INVALID_CURRENT_PASSWORD`는 입력란 아래, `ACCOUNT_LOCKED` 잠금 안내. 성공하면 안내 후 토큰 삭제·로그인 화면. `hasPassword` false면 메뉴 없음
 - 응시 이력 행: 응시일(`createdAt`), 직무, 경력, 상태 배지(6종, `NO_ANSWER`는 "답변이 없어 종료됨", `ABANDONED`는 "중단됨"), 종합 점수(`totalScore`, null이면 `-`). 클릭 시 `/report/:sessionId`. `IN_PROGRESS`는 *"시작 후 24시간 안에 이어할 수 있어요"* 안내 + `/interview/:sessionId`로 이동
 - Empty: 안내 문구 + `첫 모의 면접 시작하기(/setup)` CTA
 

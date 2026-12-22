@@ -23,6 +23,9 @@ export type ErrorCode =
   | 'EMAIL_SEND_FAILED'
   // Google 계정 연결 확인 (3-2 문서 1-7)
   | 'INVALID_OAUTH2_LINK_TOKEN'
+  // 비밀번호 변경 (3-2 문서 1-8)
+  | 'INVALID_CURRENT_PASSWORD'
+  | 'PASSWORD_NOT_SET'
   | 'FORBIDDEN'
   | 'USER_NOT_FOUND'
   | 'NOT_FOUND'
@@ -117,6 +120,34 @@ export type EmailVerificationConfirmRequest = {
   code: string
 }
 
+/** 아이디 찾기 코드 확인 응답 (3-2 문서 1-8) */
+export type LoginIdRecoveryResponse = {
+  /** Google로만 가입한 계정이면 null */
+  loginId: string | null
+  /** 연결된 소셜 로그인 제공자 (예: GOOGLE). 없으면 빈 배열 */
+  oauthProviders: string[]
+}
+
+/** 비밀번호 재설정 코드 요청 (3-2 문서 1-8) → 204. 아이디와 이메일이 같은 계정일 때만 메일이 간다 */
+export type PasswordResetRequest = {
+  loginId: string
+  email: string
+}
+
+/** 비밀번호 재설정 완료 (3-2 문서 1-8) → 204. 확인한 코드를 다시 보낸다 */
+export type PasswordResetCompleteRequest = {
+  email: string
+  code: string
+  /** 8~64자 (가입과 같음) */
+  newPassword: string
+}
+
+/** 비밀번호 변경 (3-2 문서 1-8) → 204 */
+export type ChangePasswordRequest = {
+  currentPassword: string
+  newPassword: string
+}
+
 /** Google 계정 연결 확인 (3-2 문서 1-7) → 200 TokenResponse */
 export type OAuthLinkRequest = {
   /** /oauth2/callback?linkToken= 값 (유효 10분) */
@@ -152,6 +183,8 @@ export type UserResponse = {
   createdAt: string
   /** 소셜 연동 목록. 연동일 오름차순, 없으면 빈 배열 (null 아님) */
   oauthConnections: OAuthConnection[]
+  /** 비밀번호가 있는지. Google로만 가입한 계정이면 false (비밀번호 변경 메뉴를 숨긴다) */
+  hasPassword: boolean
 }
 
 /**
