@@ -4,6 +4,7 @@ import { apiFetch, createTraceId, refreshSession } from '@/api/client'
 import { ApiError, isApiError } from '@/api/errors'
 import { getAccessToken, getRefreshToken, REFRESH_TOKEN_KEY, setTokens } from '@/auth/token-store'
 import {
+  errorBody,
   errorResponse,
   http,
   HttpResponse,
@@ -116,6 +117,26 @@ describe('apiFetch 응답·에러 변환', () => {
     expect(error.message).toBe('입력값이 올바르지 않습니다.')
     expect(error.traceId).toBe('trace-from-server')
     expect(error.fieldErrors).toEqual([{ field: 'loginId', message: '4자 이상이어야 합니다.' }])
+  })
+
+  it.each([
+    ['15', 15],
+    ['0.2', 1],
+    [null, null],
+    ['Wed, 21 Oct 2026 07:28:00 GMT', null],
+    ['0', null],
+  ])('Retry-After %s 헤더를 retryAfterSec %s로 읽는다', async (header, expected) => {
+    server.use(
+      http.post(url('/api/v1/a'), () =>
+        HttpResponse.json(errorBody(429, 'EMAIL_VERIFICATION_TOO_FREQUENT', '잠시 후 다시 요청해 주세요.'), {
+          status: 429,
+          headers: header === null ? {} : { 'Retry-After': header },
+        }),
+      ),
+    )
+    const error = await catchError(apiFetch('/api/v1/a', { method: 'POST', body: {}, auth: false }))
+    expect(error.code).toBe('EMAIL_VERIFICATION_TOO_FREQUENT')
+    expect(error.retryAfterSec).toBe(expected)
   })
 
   it('공통 형식이 아닌 5xx 응답은 UNKNOWN_ERROR가 된다', async () => {

@@ -115,10 +115,11 @@ export function EmailVerification({
       if (hasErrorCode(error, 'DUPLICATE_EMAIL')) {
         setEmailError({ message: '이미 가입된 이메일입니다. 로그인해 주세요.', duplicate: true })
       } else if (hasErrorCode(error, 'EMAIL_VERIFICATION_TOO_FREQUENT')) {
-        // 1분 안에 이미 보낸 코드가 있다. 받은 코드를 입력할 수 있게 하고 재발송은 다시 1분 막는다
-        // shortcut: 보낸 시각을 모르니 지금으로 잡아 남은 시간이 최대 1분 길게 보인다. 서버가 남은 시간을 주면 그 값을 쓴다
-        setSentAt(performance.now())
-        setCodeNotice('인증 코드를 방금 보냈습니다. 받은 코드를 입력하거나 1분 뒤에 다시 받아 주세요.')
+        // 1분 안에 이미 보낸 코드가 있다. 받은 코드를 입력할 수 있게 하고, Retry-After(남은 초)로 보낸 시각을 되짚어
+        // 재발송 대기와 코드 유효 시간을 서버와 맞춘다. 헤더가 없으면 지금 보낸 것으로 본다(60초)
+        const waitSec = error.retryAfterSec ?? RESEND_INTERVAL_SEC
+        setSentAt(performance.now() - (RESEND_INTERVAL_SEC - waitSec) * 1000)
+        setCodeNotice('이미 보낸 인증 코드가 있습니다. 받은 코드를 입력하거나 잠시 뒤에 다시 받아 주세요.')
       } else if (hasErrorCode(error, 'EMAIL_SEND_FAILED')) {
         setEmailError({ message: '인증 메일을 보내지 못했습니다. 잠시 후 다시 시도해 주세요.' })
       } else if (hasErrorCode(error, 'INVALID_INPUT')) {

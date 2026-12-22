@@ -118,6 +118,7 @@ async function send<T>(path: string, options: ApiRequestOptions, auth: boolean):
         message: body.message,
         traceId: body.traceId ?? responseTraceId,
         fieldErrors: body.fieldErrors,
+        retryAfterSec: retryAfterSec(response.headers),
       })
     }
     throw new ApiError({
@@ -139,6 +140,12 @@ async function send<T>(path: string, options: ApiRequestOptions, auth: boolean):
     })
   }
   return body as T
+}
+
+/** Retry-After 초 값. HTTP-date 형식이나 잘못된 값은 null */
+function retryAfterSec(headers: Headers): number | null {
+  const sec = Number(headers.get('Retry-After') ?? NaN)
+  return Number.isFinite(sec) && sec > 0 ? Math.ceil(sec) : null
 }
 
 const INVALID_JSON = Symbol('invalid-json')

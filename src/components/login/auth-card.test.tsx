@@ -5,7 +5,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import { getRefreshToken } from '@/auth/token-store'
 import { routes } from '@/routes'
-import { errorResponse, http, HttpResponse, meResponse, server, tokenResponse, url } from '@/test/server'
+import { errorBody, errorResponse, http, HttpResponse, meResponse, server, tokenResponse, url } from '@/test/server'
 
 function renderLogin(entry: string | { pathname: string; state?: unknown } = '/login') {
   const router = createMemoryRouter(routes, { initialEntries: [entry] })
@@ -322,8 +322,26 @@ describe('회원가입 이메일 인증', () => {
     await userEvent.type(screen.getByLabelText('이메일'), 'user@example.com')
     await userEvent.click(screen.getByRole('button', { name: '인증 코드 받기' }))
     expect(await screen.findByLabelText('인증 코드')).toBeInTheDocument()
-    expect(screen.getByText(/인증 코드를 방금 보냈습니다/)).toBeInTheDocument()
+    expect(screen.getByText(/이미 보낸 인증 코드가 있습니다/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /다시 받기 \(\d+초\)/ })).toBeDisabled()
+  })
+
+  it('429의 Retry-After(남은 초)로 재발송 대기와 코드 유효 시간을 맞춘다', async () => {
+    server.use(
+      http.post(url('/api/v1/auth/email-verifications'), () =>
+        HttpResponse.json(errorBody(429, 'EMAIL_VERIFICATION_TOO_FREQUENT', '잠시 후 다시 요청해 주세요.'), {
+          status: 429,
+          headers: { 'Retry-After': '15' },
+        }),
+      ),
+    )
+    renderLogin()
+    await openSignup()
+    await userEvent.type(screen.getByLabelText('이메일'), 'user@example.com')
+    await userEvent.click(screen.getByRole('button', { name: '인증 코드 받기' }))
+    // 45초 전에 보낸 코드: 재발송까지 15초, 코드는 9분 15초 남음
+    expect(await screen.findByRole('button', { name: '다시 받기 (15초)' })).toBeDisabled()
+    expect(screen.getByText(/남은 시간 9:15/)).toBeInTheDocument()
   })
 
   it.each([

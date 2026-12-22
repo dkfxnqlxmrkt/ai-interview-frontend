@@ -20,6 +20,7 @@ type ApiErrorInit = {
   message: string
   traceId?: string | null
   fieldErrors?: FieldError[]
+  retryAfterSec?: number | null
   cause?: unknown
 }
 
@@ -30,6 +31,8 @@ export class ApiError extends Error {
   readonly traceId: string | null
   /** INVALID_INPUT일 때 필드별 메시지. 그 외에는 빈 배열 */
   readonly fieldErrors: FieldError[]
+  /** 응답 헤더 Retry-After(초). 없거나 초 단위가 아니면 null (429 EMAIL_VERIFICATION_TOO_FREQUENT, 3-2 문서 1-6) */
+  readonly retryAfterSec: number | null
 
   constructor(init: ApiErrorInit) {
     super(init.message, init.cause === undefined ? undefined : { cause: init.cause })
@@ -38,6 +41,7 @@ export class ApiError extends Error {
     this.code = init.code
     this.traceId = init.traceId ?? null
     this.fieldErrors = init.fieldErrors ?? []
+    this.retryAfterSec = init.retryAfterSec ?? null
   }
 
   /** 서버 공통 에러 응답에서 만든 에러인지 (클라이언트 코드가 아님) */
