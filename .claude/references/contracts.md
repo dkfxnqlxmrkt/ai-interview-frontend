@@ -9,7 +9,9 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 | 3-2 REST·SSE API | 38830092 | [3-2. REST·SSE API 명세](https://dkfxnqlxmrkt.atlassian.net/wiki/spaces/AIS/pages/38830092/3-2.+REST+SSE+API) |
 | 5-1 화면 설계서 | 39976964 | [5-1. 화면 구조 및 프로토타입 설계서 (UI/UX)](https://dkfxnqlxmrkt.atlassian.net/wiki/spaces/AIS/pages/39976964/5-1.+UI+UX) |
 
-마지막 동기화: 2026-12-22 (1-1 v6, 2-3 v1, 3-2 v22, 5-1 v9)
+마지막 동기화: 2026-12-22 (1-1 v6, 2-3 v1, 3-2 v23, 5-1 v9)
+
+- 3-2 v23 메시지: "AIS-84: 재발송 간격 Retry-After 헤더, 동시 요청 시 한 번만 발송"
 
 - 3-2 v22 메시지: "AIS-84: 가입 이메일 인증과 Google 계정 연결 비밀번호 확인 추가"
 - 5-1 v9 메시지: "AIS-84: 회원가입 이메일 인증 코드, Google 계정 연결 비밀번호 확인 화면 추가"
@@ -122,7 +124,7 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 | 409 | `QUESTION_LIMIT_REACHED` | `maxQuestions` 도달 | 종료(`finish`)로 |
 | 409 | `REPORT_NOT_READY` | 리포트 미생성 (`IN_PROGRESS`/`ANALYZING`/`FAILED`) 또는 리포트를 만들지 않는 세션 (`NO_ANSWER`/`ABANDONED`) | 분석 대기·실패·답변 없음·중단됨 화면 |
 | 423 | `ACCOUNT_LOCKED` | 일반 로그인 5회 연속 실패로 잠김 (30분 후 자동 해제). Google 연결 비밀번호 확인과 실패 횟수를 같이 센다 | 잠금 안내 |
-| 429 | `EMAIL_VERIFICATION_TOO_FREQUENT` | 같은 이메일에 60초 안 코드 재요청 | 받은 코드 입력·1분 뒤 재요청 안내 |
+| 429 | `EMAIL_VERIFICATION_TOO_FREQUENT` | 같은 이메일에 60초 안 코드 재요청. 응답 헤더 `Retry-After: <남은 초>` | 받은 코드 입력 안내, 재발송은 `Retry-After`초 뒤 |
 | 429 | `VERIFICATION_ATTEMPTS_EXCEEDED` | 코드 하나에 5번째 실패부터 | 코드 다시 받기 안내 |
 | 500 | `INTERNAL_ERROR` | | 재시도 안내 |
 | 503 | `EMAIL_SEND_FAILED` | 인증 메일 발송 실패 (저장도 취소되어 바로 다시 요청 가능) | 잠시 후 다시 시도 안내 |
@@ -206,7 +208,7 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 | 코드 | 숫자 6자리 `^[0-9]{6}$` (아니면 `400 INVALID_INPUT`) |
 | 유효 시간 | 발송 후 10분 → `400 VERIFICATION_CODE_EXPIRED` |
 | 입력 실패 | 틀리면 `400 INVALID_VERIFICATION_CODE`, 5번째 실패부터 `429 VERIFICATION_ATTEMPTS_EXCEEDED`(새 코드 필요) |
-| 재발송 간격 | 같은 이메일 60초 → `429 EMAIL_VERIFICATION_TOO_FREQUENT` |
+| 재발송 간격 | 같은 이메일 60초 → `429 EMAIL_VERIFICATION_TOO_FREQUENT` + 헤더 `Retry-After: <남은 초>`(1 이상 정수, 올림. CORS 노출 헤더). 오류 본문은 공통 형식 그대로. 동시 요청은 한 번만 발송하고 나머지는 429 |
 | 가입 유효 시간 | 인증 후 30분 → `400 EMAIL_NOT_VERIFIED` |
 | 발송 실패 | `503 EMAIL_SEND_FAILED`, 바로 다시 요청 가능 |
 
