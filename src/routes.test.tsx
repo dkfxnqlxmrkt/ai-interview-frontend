@@ -108,7 +108,6 @@ describe('라우트 (인증됨)', () => {
   })
 
   it('Refresh Token이 거부되면 로그인 화면으로 보낸다', async () => {
-    window.localStorage.setItem('ai-interview.refreshToken', 'expired')
     server.use(http.post(url('/api/v1/auth/refresh'), () => errorResponse(401, 'INVALID_TOKEN')))
     const router = renderAt('/history')
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'))

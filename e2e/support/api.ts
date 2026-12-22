@@ -5,8 +5,21 @@ import { readVerificationCode } from './mailpit'
 
 export const API_BASE_URL = process.env.E2E_API_BASE_URL ?? 'http://localhost:8080'
 
-/** 앱 token-store의 Refresh Token 저장 키 (src/auth/token-store.ts REFRESH_TOKEN_KEY) */
-export const REFRESH_TOKEN_KEY = 'ai-interview.refreshToken'
+/** backend가 Refresh Token을 담는 HttpOnly 쿠키 이름 (3-2 문서 1-1 "쿠키") */
+export const REFRESH_COOKIE_NAME = 'ais_refresh_token'
+
+/** 앱 주소(baseURL)의 브라우저 쿠키로 넣을 Refresh Token. 만료를 주지 않으면 세션 쿠키다 */
+export function refreshCookie(value: string, baseURL: string | undefined) {
+  if (!baseURL) throw new Error('baseURL이 없다 (playwright.config.ts use.baseURL)')
+  return {
+    name: REFRESH_COOKIE_NAME,
+    value,
+    domain: new URL(baseURL).hostname,
+    path: '/api/v1/auth',
+    httpOnly: true,
+    sameSite: 'Strict' as const,
+  }
+}
 
 export type TestAccount = {
   loginId: string
@@ -18,6 +31,7 @@ export type TestAccount = {
 
 export type Tokens = {
   accessToken: string
+  /** 응답 쿠키 ais_refresh_token 값 (본문에는 없다) */
   refreshToken: string
 }
 
@@ -62,8 +76,13 @@ export async function login(request: APIRequestContext, account: TestAccount): P
     data: { loginId: account.loginId, password: account.password },
   })
   if (!response.ok()) throw new Error(`로그인 실패: ${response.status()}`)
-  const body = (await response.json()) as Tokens
-  return { accessToken: body.accessToken, refreshToken: body.refreshToken }
+  const body = (await response.json()) as { accessToken: string }
+  const cookie = response
+    .headersArray()
+    .find((h) => h.name.toLowerCase() === 'set-cookie' && h.value.startsWith(`${REFRESH_COOKIE_NAME}=`))
+  const refreshToken = cookie?.value.split(';')[0].slice(REFRESH_COOKIE_NAME.length + 1)
+  if (!refreshToken) throw new Error('로그인 응답에 Refresh Token 쿠키가 없다')
+  return { accessToken: body.accessToken, refreshToken }
 }
 
 export type SessionStatus = 'IN_PROGRESS' | 'ANALYZING' | 'COMPLETED' | 'FAILED' | 'NO_ANSWER' | 'ABANDONED'

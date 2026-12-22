@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { subscribeNotifications, type NotificationConnectionState, type NotificationEvent } from '@/api/notifications'
-import { getAccessToken, getRefreshToken, setTokens } from '@/auth/token-store'
+import { getAccessToken, setTokens } from '@/auth/token-store'
 import { errorResponse, http, HttpResponse, mockSse, server, tokenResponse, url } from '@/test/server'
 
 const FAST = { reconnectDelaysMs: [5] }
@@ -88,7 +88,7 @@ describe('subscribeNotifications (SSE 알림 구독)', () => {
     const sse = mockSse(() => errorResponse(401, 'INVALID_TOKEN'))
     subscribe()
 
-    await vi.waitFor(() => expect(getRefreshToken()).toBeNull())
+    await vi.waitFor(() => expect(getAccessToken()).toBeNull())
     await new Promise((r) => setTimeout(r, 30))
     expect(sse.authorizations).toEqual(['Bearer access-1', 'Bearer access-2'])
   })
@@ -99,7 +99,7 @@ describe('subscribeNotifications (SSE 알림 구독)', () => {
     const sse = mockSse(() => errorResponse(401, 'INVALID_TOKEN'))
     subscribe()
 
-    await vi.waitFor(() => expect(getRefreshToken()).toBeNull())
+    await vi.waitFor(() => expect(getAccessToken()).toBeNull())
     await new Promise((r) => setTimeout(r, 30))
     expect(sse.authorizations).toHaveLength(1)
   })
@@ -161,7 +161,6 @@ describe('subscribeNotifications (SSE 알림 구독)', () => {
   })
 
   it('Access Token이 메모리에 없으면 먼저 갱신하고 연결한다 (새로고침 직후)', async () => {
-    window.localStorage.setItem('ai-interview.refreshToken', 'refresh-0')
     server.use(http.post(url('/api/v1/auth/refresh'), () => HttpResponse.json(tokenResponse(3))))
     const sse = mockSse()
     const { connected } = subscribe()

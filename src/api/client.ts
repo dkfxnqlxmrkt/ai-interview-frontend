@@ -3,11 +3,18 @@
 
 import { ApiError, clientErrorMessage, isApiError, isErrorResponse } from '@/api/errors'
 import type { TokenResponse } from '@/api/types'
-import { clearTokens, getAccessToken, getRefreshToken, getTokenGeneration, setTokens } from '@/auth/token-store'
-import { readRuntimeConfig, resolveApiBaseUrl } from '@/lib/runtime-config'
+import { clearTokens, getAccessToken, getTokenGeneration, setTokens } from '@/auth/token-store'
+import { readRuntimeConfig, resolveApiBaseUrl, resolveOAuth2BaseUrl } from '@/lib/runtime-config'
 
 /** 런타임 config.js → 빌드 시점 VITE_API_BASE_URL → http://localhost:8080 (src/lib/runtime-config.ts) */
 export const API_BASE_URL = resolveApiBaseUrl(readRuntimeConfig(), import.meta.env.VITE_API_BASE_URL)
+
+/** Google 로그인 시작 주소: 런타임 oauth2BaseUrl → VITE_OAUTH2_BASE_URL → API_BASE_URL */
+export const OAUTH2_BASE_URL = resolveOAuth2BaseUrl(
+  readRuntimeConfig(),
+  import.meta.env.VITE_OAUTH2_BASE_URL,
+  API_BASE_URL,
+)
 
 export const TRACE_ID_HEADER = 'X-Trace-Id'
 
@@ -47,8 +54,8 @@ export function createTraceId(): string {
 export async function apiFetch<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
   const auth = options.auth ?? true
 
-  // 새로고침 직후처럼 Access Token이 메모리에 없고 Refresh Token만 있으면 먼저 갱신한다.
-  if (auth && getAccessToken() === null && getRefreshToken() !== null) {
+  // 새로고침 직후처럼 Access Token이 메모리에 없으면 Refresh Token 쿠키로 먼저 갱신한다.
+  if (auth && getAccessToken() === null) {
     await refreshSession()
   }
 
@@ -168,12 +175,12 @@ const REFRESH_LOCK_NAME = 'ai-interview.token-refresh'
 let refreshInFlight: Promise<TokenResponse> | null = null
 
 /**
- * Refresh Token으로 토큰을 재발급하고 저장한다 (Rotation).
+ * Refresh Token 쿠키로 토큰을 재발급하고 저장한다 (Rotation, 본문 없음). 새 Refresh Token은 응답 쿠키로 바뀐다.
  * 동시에 여러 곳에서 불러도 실제 요청은 한 번만 보내고 모두 같은 결과를 기다린다.
  * 같은 Refresh Token을 두 번 쓰면 서버가 탈취로 보고 전부 폐기하므로 반드시 이 함수로만 갱신한다.
  *
  * 실패:
- * - Refresh Token 없음/거부(401·400): 토큰을 지우고(clearTokens('expired')) ApiError를 던진다
+ * - 쿠키 없음/거부(401·400): 토큰을 지우고(clearTokens('expired')) ApiError를 던진다
  * - 네트워크·5xx: 토큰을 유지하고 ApiError를 던진다 (일시 장애로 로그아웃시키지 않음)
  * - 응답을 기다리는 사이 로그아웃(clearTokens)되었으면: 새 토큰을 저장하지 않고 서버에 폐기를 요청한 뒤
  *   401 UNAUTHORIZED ApiError를 던진다
@@ -187,7 +194,10 @@ export function refreshSession(): Promise<TokenResponse> {
   return refreshInFlight
 }
 
-/** 여러 탭이 같은 Refresh Token으로 동시에 갱신하지 않도록 Web Locks API로 직렬화한다 (미지원이면 그냥 실행). */
+/**
+ * 여러 탭이 같은 Refresh Token 쿠키로 동시에 갱신하지 않도록 Web Locks API로 직렬화한다 (미지원이면 그냥 실행).
+ * 쿠키는 탭이 함께 쓰므로 잠금을 얻은 뒤의 요청에는 앞 탭이 바꾼 새 쿠키가 실린다. 서버 재사용 유예는 겹침 1회만 허용한다.
+ */
 function withRefreshLock<T>(task: () => Promise<T>): Promise<T> {
   if (typeof navigator !== 'undefined' && 'locks' in navigator && navigator.locks) {
     return navigator.locks.request(REFRESH_LOCK_NAME, task)
@@ -196,27 +206,24 @@ function withRefreshLock<T>(task: () => Promise<T>): Promise<T> {
 }
 
 async function doRefresh(): Promise<TokenResponse> {
-  // 잠금을 얻은 뒤에 읽어야 다른 탭이 방금 교체한 토큰을 쓴다
-  const refreshToken = getRefreshToken()
   // 요청 전 세대를 기억해 두고, 응답 뒤 바뀌었으면(그 사이 로그아웃) 새 토큰을 버린다
   const generation = getTokenGeneration()
-  if (refreshToken === null) {
-    clearTokens('expired')
-    throw new ApiError({ status: 401, code: 'UNAUTHORIZED', message: '로그인이 필요합니다.' })
-  }
+  const tokenBefore = getAccessToken()
 
   let tokens: TokenResponse
   try {
-    tokens = await send<TokenResponse>('/api/v1/auth/refresh', { method: 'POST', body: { refreshToken } }, false)
+    tokens = await send<TokenResponse>('/api/v1/auth/refresh', { method: 'POST' }, false)
   } catch (error) {
-    if (isApiError(error) && (error.status === 401 || error.status === 400)) clearTokens('expired')
+    // 기다리는 사이 로그인(Google 콜백의 코드 교환 등)으로 새 토큰을 받았으면 그 토큰은 지우지 않는다
+    const loggedInMeanwhile = getAccessToken() !== tokenBefore
+    if (isApiError(error) && (error.status === 401 || error.status === 400) && !loggedInMeanwhile) {
+      clearTokens('expired')
+    }
     throw error
   }
   if (getTokenGeneration() !== generation) {
-    // 로그아웃은 옛 Refresh Token만 폐기했으므로, 방금 받은 새 Refresh Token도 서버에서 폐기한다 (실패 무시, 기다리지 않음)
-    send<void>('/api/v1/auth/logout', { method: 'POST', body: { refreshToken: tokens.refreshToken } }, false).catch(
-      () => undefined,
-    )
+    // 로그아웃이 옛 쿠키만 폐기했다면 방금 받은 새 쿠키도 서버에서 폐기한다 (실패 무시, 기다리지 않음)
+    send<void>('/api/v1/auth/logout', { method: 'POST' }, false).catch(() => undefined)
     throw new ApiError({ status: 401, code: 'UNAUTHORIZED', message: '로그인이 필요합니다.' })
   }
   setTokens(tokens)

@@ -7,7 +7,7 @@ import type { SignupRequest } from '@/api/types'
 import { AuthProvider } from '@/auth/auth-provider'
 import { useAuth, type AuthContextValue } from '@/auth/auth-context'
 import { isSignupLoginFailedError, SignupLoginFailedError } from '@/auth/signup-error'
-import { clearTokens, getAccessToken, getRefreshToken, REFRESH_TOKEN_KEY } from '@/auth/token-store'
+import { clearTokens, getAccessToken, LEGACY_REFRESH_TOKEN_KEY } from '@/auth/token-store'
 import { loadAnswerDraft, saveAnswerDraft } from '@/lib/answer-draft'
 import { errorResponse, http, HttpResponse, meResponse, server, tokenResponse, url } from '@/test/server'
 
@@ -31,18 +31,35 @@ function renderProvider() {
 }
 
 describe('AuthProvider', () => {
-  it('Refresh Token이 없으면 바로 unauthenticated이고 서버를 호출하지 않는다', () => {
+  it('시작할 때 /refresh를 한 번 시도하고, 쿠키가 없으면(401) unauthenticated가 된다', async () => {
+    let refreshCalls = 0
+    server.use(
+      http.post(url('/api/v1/auth/refresh'), () => {
+        refreshCalls++
+        return errorResponse(401, 'INVALID_TOKEN')
+      }),
+    )
     renderProvider()
-    expect(screen.getByText('상태: unauthenticated')).toBeInTheDocument()
+    expect(screen.getByText('상태: loading')).toBeInTheDocument()
+    expect(await screen.findByText('상태: unauthenticated')).toBeInTheDocument()
     expect(screen.getByText('사용자: 없음')).toBeInTheDocument()
+    expect(refreshCalls).toBe(1)
   })
 
-  it('Refresh Token이 있으면 refresh → me로 복구해 authenticated가 된다', async () => {
-    window.localStorage.setItem(REFRESH_TOKEN_KEY, 'refresh-0')
+  it('시작할 때 이전 버전이 저장소에 남긴 Refresh Token을 지운다', async () => {
+    window.localStorage.setItem(LEGACY_REFRESH_TOKEN_KEY, 'legacy')
+    window.sessionStorage.setItem(LEGACY_REFRESH_TOKEN_KEY, 'legacy')
+    renderProvider()
+    await screen.findByText('상태: unauthenticated')
+    expect(window.localStorage.getItem(LEGACY_REFRESH_TOKEN_KEY)).toBeNull()
+    expect(window.sessionStorage.getItem(LEGACY_REFRESH_TOKEN_KEY)).toBeNull()
+  })
+
+  it('Refresh Token 쿠키가 있으면 본문 없는 refresh → me로 복구해 authenticated가 된다', async () => {
     let refreshBody: unknown
     server.use(
       http.post(url('/api/v1/auth/refresh'), async ({ request }) => {
-        refreshBody = await request.json()
+        refreshBody = await request.text()
         return HttpResponse.json(tokenResponse(1))
       }),
       http.get(url('/api/v1/users/me'), ({ request }) =>
@@ -55,34 +72,30 @@ describe('AuthProvider', () => {
     expect(screen.getByText('상태: loading')).toBeInTheDocument()
     expect(await screen.findByText('상태: authenticated')).toBeInTheDocument()
     expect(screen.getByText('사용자: 홍길동')).toBeInTheDocument()
-    expect(refreshBody).toEqual({ refreshToken: 'refresh-0' })
-    expect(getRefreshToken()).toBe('refresh-1')
+    expect(refreshBody).toBe('')
+    expect(getAccessToken()).toBe('access-1')
   })
 
   it('복구 중 Refresh Token이 거부되면 unauthenticated가 되고 토큰이 지워진다', async () => {
-    window.localStorage.setItem(REFRESH_TOKEN_KEY, 'expired')
     server.use(http.post(url('/api/v1/auth/refresh'), () => errorResponse(401, 'INVALID_TOKEN')))
     renderProvider()
     expect(await screen.findByText('상태: unauthenticated')).toBeInTheDocument()
-    expect(getRefreshToken()).toBeNull()
+    expect(getAccessToken()).toBeNull()
   })
 
-  it('복구 중 네트워크 오류면 unauthenticated이지만 Refresh Token은 남긴다', async () => {
-    window.localStorage.setItem(REFRESH_TOKEN_KEY, 'refresh-0')
+  it('복구 중 네트워크 오류면 unauthenticated가 된다 (쿠키는 남아 다음 새로고침에 다시 복구한다)', async () => {
     server.use(http.post(url('/api/v1/auth/refresh'), () => HttpResponse.error()))
     renderProvider()
     expect(await screen.findByText('상태: unauthenticated')).toBeInTheDocument()
-    expect(getRefreshToken()).toBe('refresh-0')
   })
 
-  it('로그아웃하면 서버에 폐기를 요청하고 토큰·사용자를 지운다', async () => {
-    window.localStorage.setItem(REFRESH_TOKEN_KEY, 'refresh-0')
+  it('로그아웃하면 본문 없이 서버에 폐기를 요청하고 토큰·사용자를 지운다', async () => {
     let logoutBody: unknown
     server.use(
       http.post(url('/api/v1/auth/refresh'), () => HttpResponse.json(tokenResponse(1))),
       http.get(url('/api/v1/users/me'), () => HttpResponse.json(meResponse)),
       http.post(url('/api/v1/auth/logout'), async ({ request }) => {
-        logoutBody = await request.json()
+        logoutBody = await request.text()
         return new HttpResponse(null, { status: 204 })
       }),
     )
@@ -91,13 +104,14 @@ describe('AuthProvider', () => {
     await userEvent.click(screen.getByRole('button', { name: '로그아웃' }))
     expect(await screen.findByText('상태: unauthenticated')).toBeInTheDocument()
     expect(screen.getByText('사용자: 없음')).toBeInTheDocument()
-    expect(logoutBody).toEqual({ refreshToken: 'refresh-1' })
+    expect(logoutBody).toBe('')
     expect(getAccessToken()).toBeNull()
-    expect(getRefreshToken()).toBeNull()
   })
 
-  it('로그아웃하면 보관한 면접 답변을 지우고, 로그인 만료면 다시 로그인해 이어하도록 남긴다', () => {
+  it('로그아웃하면 보관한 면접 답변을 지우고, 로그인 만료면 다시 로그인해 이어하도록 남긴다', async () => {
     renderProvider()
+    // 시작 때 복구(/refresh)가 끝난 뒤에 본다 (진행 중인 복구는 모듈 상태라 다음 테스트로 새면 안 된다)
+    await screen.findByText('상태: unauthenticated')
     saveAnswerDraft(42, 100, '답변')
     act(() => clearTokens('expired'))
     expect(loadAnswerDraft(42, 100)).toBe('답변')
@@ -106,7 +120,6 @@ describe('AuthProvider', () => {
   })
 
   it('서버 로그아웃이 실패해도 로컬 토큰과 사용자는 지워진다', async () => {
-    window.localStorage.setItem(REFRESH_TOKEN_KEY, 'refresh-0')
     server.use(
       http.post(url('/api/v1/auth/refresh'), () => HttpResponse.json(tokenResponse(1))),
       http.get(url('/api/v1/users/me'), () => HttpResponse.json(meResponse)),
@@ -116,7 +129,7 @@ describe('AuthProvider', () => {
     await screen.findByText('상태: authenticated')
     await userEvent.click(screen.getByRole('button', { name: '로그아웃' }))
     await waitFor(() => expect(screen.getByText('상태: unauthenticated')).toBeInTheDocument())
-    expect(getRefreshToken()).toBeNull()
+    expect(getAccessToken()).toBeNull()
   })
 
   describe('signup', () => {
@@ -170,7 +183,7 @@ describe('AuthProvider', () => {
       expect(error.loginId).toBe('newuser')
       expect(error.message).toBe('가입은 완료되었습니다. 로그인해 주세요.')
       expect(isApiError(error.cause)).toBe(true)
-      expect(getRefreshToken()).toBeNull()
+      expect(getAccessToken()).toBeNull()
     })
 
     it('가입 자체가 DUPLICATE_LOGIN_ID면 ApiError를 던진다', async () => {

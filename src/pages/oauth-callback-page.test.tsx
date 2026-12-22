@@ -4,7 +4,7 @@ import { StrictMode } from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import { routes } from '@/routes'
-import { getRefreshToken, REFRESH_TOKEN_KEY } from '@/auth/token-store'
+import { getAccessToken } from '@/auth/token-store'
 import { oauthRememberMe, savePostLoginRedirect } from '@/components/login/login-redirect'
 import { errorResponse, http, HttpResponse, meResponse, server, tokenResponse, url } from '@/test/server'
 
@@ -40,7 +40,7 @@ describe('/oauth2/callback', () => {
     expect(exchanges).toBe(1)
     expect(body).toEqual({ code: 'strict-code', rememberMe: false })
     expect(router.state.location.search).toBe('')
-    expect(getRefreshToken()).toBe('refresh-1')
+    expect(getAccessToken()).toBe('access-1')
   })
 
   it('Google 로그인 전에 고른 로그인 상태 유지를 코드 교환에 보내고 localStorage에 저장한다', async () => {
@@ -56,8 +56,6 @@ describe('/oauth2/callback', () => {
     const router = renderAt('/oauth2/callback?code=remember-code')
     await waitFor(() => expect(router.state.location.pathname).toBe('/setup'))
     expect(body).toEqual({ code: 'remember-code', rememberMe: true })
-    expect(window.localStorage.getItem(REFRESH_TOKEN_KEY)).toBe('refresh-1')
-    expect(window.sessionStorage.getItem(REFRESH_TOKEN_KEY)).toBeNull()
     expect(oauthRememberMe()).toBe(false)
   })
 
@@ -94,7 +92,7 @@ describe('/oauth2/callback', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
     expect(router.state.location.search).toBe('?error=INVALID_AUTHORIZATION_CODE')
     expect(await screen.findByText('로그인 시간이 지났습니다. 다시 시도해 주세요.')).toBeInTheDocument()
-    expect(getRefreshToken()).toBeNull()
+    expect(getAccessToken()).toBeNull()
   })
 
   it('프로필 조회가 실패하면 토큰을 폐기하고 로그인 화면으로 돌아간다', async () => {
@@ -105,7 +103,7 @@ describe('/oauth2/callback', () => {
     )
     const router = renderAt('/oauth2/callback?code=me-fail-code')
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
-    expect(getRefreshToken()).toBeNull()
+    expect(getAccessToken()).toBeNull()
   })
 })
 
@@ -130,8 +128,7 @@ describe('/oauth2/callback?linkToken= (Google 계정 연결 비밀번호 확인)
     await submitPassword()
     await waitFor(() => expect(router.state.location.pathname).toBe('/setup'))
     expect(body).toEqual({ linkToken: 'link-abc', password: 'password1!', rememberMe: false })
-    expect(getRefreshToken()).toBe('refresh-2')
-    expect(window.sessionStorage.getItem(REFRESH_TOKEN_KEY)).toBe('refresh-2')
+    expect(getAccessToken()).toBe('access-2')
   })
 
   it('Google 로그인 전에 고른 로그인 상태 유지를 연결 확인에 보내고, 쓰고 나면 지운다', async () => {
@@ -148,8 +145,6 @@ describe('/oauth2/callback?linkToken= (Google 계정 연결 비밀번호 확인)
     await submitPassword()
     await waitFor(() => expect(router.state.location.pathname).toBe('/history'))
     expect(body).toEqual({ linkToken: 'link-remember', password: 'password1!', rememberMe: true })
-    expect(window.localStorage.getItem(REFRESH_TOKEN_KEY)).toBe('refresh-2')
-    expect(window.sessionStorage.getItem(REFRESH_TOKEN_KEY)).toBeNull()
     expect(oauthRememberMe()).toBe(false)
   })
 
@@ -191,7 +186,7 @@ describe('/oauth2/callback?linkToken= (Google 계정 연결 비밀번호 확인)
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
     expect(router.state.location.search).toBe(`?error=${code}`)
     expect(await screen.findByText(text)).toBeInTheDocument()
-    expect(getRefreshToken()).toBeNull()
+    expect(getAccessToken()).toBeNull()
   })
 
   it('취소하면 로그인 화면으로 돌아간다', async () => {

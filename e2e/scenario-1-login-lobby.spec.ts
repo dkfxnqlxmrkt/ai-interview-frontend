@@ -1,5 +1,7 @@
 // 시나리오 1: 일반 로그인(화면 폼) → 대기실 카메라·마이크 점검 → 직군·경력 선택 → 세션 생성 → 면접 화면 첫 질문
+import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
+import { REFRESH_COOKIE_NAME, type TestAccount } from './support/api'
 import { expectCameraPlaying, expectQuestionShown, progressLabel, startInterview } from './support/interview'
 import { trackSummary } from './support/media-tracker'
 
@@ -64,34 +66,84 @@ test('일반 로그인 후 대기실 장비 점검을 거쳐 면접 첫 질문�
   expect(tracks.live, `live 트랙은 면접 화면 카메라·마이크 2개: ${tracks.kinds.join(', ')}`).toBe(2)
 })
 
-// AIS-86: sessionStorage는 탭마다 따로라 같은 context의 새 탭이 "브라우저를 닫고 다시 연 것"을 대신한다
-test('로그인 상태 유지를 체크하지 않으면 새 탭에서 다시 로그인하고, 체크하면 새 탭에서도 유지된다', async ({
-  page,
-  account,
-}) => {
-  /** 지금 보이는 로그인 화면에서 로그인하고 afterLogin 경로로 가는지 본다 */
-  async function loginByForm(target: typeof page, rememberMe: boolean, afterLogin: string) {
-    const checkbox = target.getByRole('checkbox', { name: '로그인 상태 유지' })
+// AIS-86: Refresh Token은 HttpOnly 쿠키(유지 안 함 = 세션 쿠키, 유지 = Max-Age 쿠키). Access Token은 메모리에만 둔다
+test.describe('로그인 상태 유지 (AIS-86)', () => {
+  /** 로그인 화면 폼으로 로그인한다 */
+  async function loginByForm(page: Page, account: TestAccount, rememberMe: boolean) {
+    await page.goto('/login')
+    const checkbox = page.getByRole('checkbox', { name: '로그인 상태 유지' })
     await expect(checkbox).not.toBeChecked()
     if (rememberMe) await checkbox.check()
-    await target.getByLabel('아이디').fill(account.loginId)
-    await target.getByLabel('비밀번호').fill(account.password)
-    await target.getByRole('button', { name: '로그인', exact: true }).click()
-    await target.waitForURL(`**${afterLogin}`)
+    await page.getByLabel('아이디').fill(account.loginId)
+    await page.getByLabel('비밀번호').fill(account.password)
+    await page.getByRole('button', { name: '로그인', exact: true }).click()
+    await page.waitForURL('**/setup')
   }
 
-  // 체크 안 함(기본): 새 탭은 로그인 화면으로 간다
-  await page.goto('/login')
-  await loginByForm(page, false, '/setup')
-  const second = await page.context().newPage()
-  await second.goto('/history')
-  await second.waitForURL('**/login')
-  await expect(second.getByRole('button', { name: '로그인', exact: true })).toBeVisible()
+  /** localStorage·sessionStorage 값 전체. 토큰이 들어 있으면 안 된다 */
+  function storageValues(page: Page) {
+    return page.evaluate(() =>
+      [window.localStorage, window.sessionStorage].flatMap((s) => Object.keys(s).map((k) => `${k}=${s.getItem(k)}`)),
+    )
+  }
 
-  // 체크: 보호 화면에서 넘어온 로그인이라 /history로 돌아가고, 새 탭에서도 로그인이 유지된다
-  await loginByForm(second, true, '/history')
-  const third = await page.context().newPage()
-  await third.goto('/history')
-  await expect(third.getByRole('heading', { name: '내 면접 이력' })).toBeVisible()
-  expect(third.url()).toContain('/history')
+  async function expectLoggedIn(page: Page) {
+    await page.goto('/history')
+    await expect(page.getByRole('heading', { name: '내 면접 이력' })).toBeVisible()
+  }
+
+  for (const rememberMe of [false, true]) {
+    test(`${rememberMe ? '체크하면' : '체크하지 않으면'} 새 탭·새로고침에서 유지되고, 브라우저를 닫았다 열면 ${rememberMe ? '유지된다' : '로그인 화면이다'}`, async ({
+      page,
+      account,
+      browser,
+      baseURL,
+    }) => {
+      await loginByForm(page, account, rememberMe)
+      const refreshCookie = (await page.context().cookies()).find((c) => c.name === REFRESH_COOKIE_NAME)
+      expect(refreshCookie, 'Refresh Token은 HttpOnly 쿠키로 받는다').toBeDefined()
+      expect(refreshCookie?.httpOnly).toBe(true)
+      // expires -1 = 세션 쿠키
+      expect(refreshCookie?.expires === -1).toBe(!rememberMe)
+      expect(await storageValues(page), 'JS 저장소에 토큰을 두지 않는다').not.toContainEqual(
+        expect.stringContaining(refreshCookie?.value ?? '?'),
+      )
+
+      // 새로고침·새 탭: 쿠키는 브라우저 공용이라 로그인이 이어진다
+      await page.reload()
+      await expect(page.getByRole('heading', { name: '면접 설정 및 장비 점검' })).toBeVisible()
+      await expectLoggedIn(await page.context().newPage())
+
+      // 브라우저 종료 흉내: 세션 쿠키를 뺀 쿠키 jar로 새 browser context를 연다
+      const { cookies } = await page.context().storageState()
+      const reopened = await browser.newContext({
+        baseURL,
+        storageState: { cookies: cookies.filter((c) => c.expires !== -1), origins: [] },
+      })
+      try {
+        const next = await reopened.newPage()
+        await next.goto('/history')
+        if (rememberMe) {
+          await expect(next.getByRole('heading', { name: '내 면접 이력' })).toBeVisible()
+        } else {
+          await next.waitForURL('**/login')
+          await expect(next.getByRole('button', { name: '로그인', exact: true })).toBeVisible()
+        }
+      } finally {
+        await reopened.close()
+      }
+    })
+  }
+
+  test('한 탭에서 로그아웃하면 다른 탭도 로그인 화면으로 간다', async ({ page, account }) => {
+    await loginByForm(page, account, true)
+    const other = await page.context().newPage()
+    await expectLoggedIn(other)
+
+    await page.getByRole('button', { name: '사용자 메뉴' }).click()
+    await page.getByRole('menuitem', { name: '로그아웃' }).click()
+    await page.waitForURL('**/login')
+    await other.waitForURL('**/login')
+    expect((await page.context().cookies()).some((c) => c.name === REFRESH_COOKIE_NAME)).toBe(false)
+  })
 })

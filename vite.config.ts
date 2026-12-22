@@ -30,6 +30,16 @@ export default defineConfig({
     // backend local 프로필의 CORS 허용 origin·OAuth 리다이렉트 주소가 5173 기준이다.
     port: 5173,
     strictPort: true,
+    // Refresh Token 쿠키(SameSite=Strict, Path=/api/v1/auth)가 실리도록 화면과 같은 출처의 /api를 backend로 넘긴다
+    // (3-2 문서 1-1 "요청 주소"). VITE_API_BASE_URL을 dev 주소(http://localhost:5173)로 둘 때 쓴다.
+    // 같은 출처 요청이라 Origin을 지워 backend CORS 검사를 받지 않게 한다. 대상은 API_PROXY_TARGET(기본 backend local).
+    proxy: {
+      '/api': {
+        target: process.env.API_PROXY_TARGET ?? 'http://localhost:8080',
+        changeOrigin: true,
+        configure: (proxy) => proxy.on('proxyReq', (request) => request.removeHeader('origin')),
+      },
+    },
   },
   preview: {
     port: 4173,

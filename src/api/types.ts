@@ -71,10 +71,9 @@ export type ErrorResponse = {
 // 인증 (3-2 문서 1장)
 // ---------------------------------------------------------------------------
 
-/** 로그인·재발급·OAuth 코드 교환 공통 응답 */
+/** 로그인·재발급·OAuth 코드 교환·연결 확인 공통 응답. Refresh Token은 본문이 아니라 HttpOnly 쿠키로 온다 (3-2 문서 1-1) */
 export type TokenResponse = {
   accessToken: string
-  refreshToken: string
   tokenType: 'Bearer'
   /** Access Token 유효 시간(초) */
   expiresIn: number
@@ -100,10 +99,6 @@ export type LoginRequest = {
   password: string
   /** 로그인 상태 유지 (선택, 생략하면 false). 유지: 미사용 1일·최대 7일, 아니면 미사용 2시간·최대 12시간 */
   rememberMe?: boolean
-}
-
-export type RefreshRequest = {
-  refreshToken: string
 }
 
 export type OAuthTokenRequest = {

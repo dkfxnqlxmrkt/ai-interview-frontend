@@ -4,7 +4,7 @@ import type { SignupRequest, TokenResponse, UpdateUserRequest, UserResponse } fr
 import { getMe, updateMe } from '@/api/users'
 import { AuthContext, type AuthContextValue, type AuthStatus } from '@/auth/auth-context'
 import { SignupLoginFailedError } from '@/auth/signup-error'
-import { hasRefreshToken, subscribeTokens } from '@/auth/token-store'
+import { removeLegacyRefreshToken, subscribeTokens } from '@/auth/token-store'
 import { clearAnswerDrafts } from '@/lib/answer-draft'
 
 type AuthState = {
@@ -14,8 +14,8 @@ type AuthState = {
 
 const UNAUTHENTICATED: AuthState = { status: 'unauthenticated', user: null }
 
-// 새로고침 복구 요청. StrictMode에서 effect가 두 번 돌아도 같은 Promise를 기다리게 한다.
-// (같은 Refresh Token을 두 번 쓰면 서버가 탈취로 보고 전부 폐기한다)
+// 시작할 때 Refresh Token 쿠키로 한 번 복구를 시도한다(쿠키 유무는 JS가 알 수 없다). 401이면 로그아웃 상태다.
+// StrictMode에서 effect가 두 번 돌아도 같은 Promise를 기다리게 한다 (같은 토큰을 두 번 쓰면 재사용 탐지로 전부 폐기된다)
 let restoreInFlight: Promise<UserResponse | null> | null = null
 
 function restoreSession(): Promise<UserResponse | null> {
@@ -24,7 +24,7 @@ function restoreSession(): Promise<UserResponse | null> {
       .refresh()
       .then(() => getMe())
       .catch(() => {
-        // 인증 실패면 client가 이미 토큰을 지웠다. 네트워크·5xx면 토큰을 남겨 두어 다음 새로고침에 다시 복구한다.
+        // 인증 실패(쿠키 없음·만료)면 로그아웃 상태. 네트워크·5xx여도 쿠키는 남으므로 다음 새로고침에 다시 복구한다.
         return null
       })
       .finally(() => {
@@ -47,9 +47,7 @@ function exchangeOnce(code: string, rememberMe: boolean): Promise<TokenResponse>
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<AuthState>(() =>
-    hasRefreshToken() ? { status: 'loading', user: null } : UNAUTHENTICATED,
-  )
+  const [state, setState] = useState<AuthState>({ status: 'loading', user: null })
 
   // 갱신 실패·로그아웃·다른 탭 로그아웃으로 토큰이 지워지면 로그아웃 상태로 바꾼다.
   useEffect(
@@ -63,9 +61,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [],
   )
 
-  // 마운트 시 Refresh Token이 있으면 refresh → getMe로 복구한다.
+  // 마운트 시 refresh → getMe로 복구를 시도한다.
   useEffect(() => {
-    if (!hasRefreshToken()) return
+    removeLegacyRefreshToken()
     let cancelled = false
     void restoreSession().then((user) => {
       if (cancelled) return

@@ -54,24 +54,28 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 | --- | --- | --- |
 | 형식 | JWT (HS256). 클레임 `sub`(사용자 idx), `role`, `iss=ai-interview` | 256비트 난수 문자열(Base64URL). JWT 아님 |
 | 유효 기간 | 30분 | 로그인 상태 유지: 미사용 1일·최대 7일 / 유지 안 함(기본): 미사용 2시간·최대 12시간. 재발급해도 최대 기한은 늘지 않음 |
-| 사용 | `Authorization: Bearer {accessToken}` | `POST /api/v1/auth/refresh` 본문 |
+| 저장 | 프론트 메모리에만 (새로고침하면 `/refresh`로 다시 받음) | HttpOnly 쿠키 `ais_refresh_token`(`SameSite=Strict`, `Path=/api/v1/auth`). JS가 읽지 않고 본문에도 없음 |
+| 사용 | `Authorization: Bearer {accessToken}` | 브라우저가 `/api/v1/auth/*` 요청에 쿠키를 자동으로 보냄 |
 
-로그인·재발급·코드 교환 응답 (`200 OK`, 세 API 공통):
+로그인·재발급·코드 교환·연결 확인 응답 (`200 OK`, 공통). AIS-86부터 본문에 `refreshToken`이 없다:
 
 ```json
 {
   "accessToken": "eyJhbGciOiJIUzI1NiJ9...",
-  "refreshToken": "3q2-7w...",
   "tokenType": "Bearer",
   "expiresIn": 1800
 }
+// 헤더 (유지 안 함이면 Max-Age 없음 = 세션 쿠키)
+Set-Cookie: ais_refresh_token=...; Path=/api/v1/auth; HttpOnly; SameSite=Strict; Max-Age=604800
 ```
 
 - `expiresIn`: Access Token 유효 시간(초)
-- **Rotation:** 재발급할 때마다 Access·Refresh 둘 다 새로 받는다. 받은 새 Refresh Token으로 반드시 교체 저장한다.
+- **Rotation:** 재발급할 때마다 Access Token과 Refresh Token 쿠키를 둘 다 새로 받는다(쿠키는 브라우저가 교체).
+- **요청 주소:** REST·SSE는 화면과 같은 출처의 `/api/**`로 부른다(쿠키가 실리고 CORS 불필요, 로컬 k3d `http://app.localhost:8081/api/...`). Google 로그인 시작은 Google에 등록한 API 주소(`oauth2BaseUrl`, 로컬 k3d `http://localhost:8081`)를 쓴다.
+- **재사용 유예:** 교체된 직전 토큰이 10초 안에 다시 오면 재사용으로 보지 않는다(겹침 1회). 탭 간 갱신은 Web Locks로 한 번에 하나씩 한다.
 - **재사용 탐지:** 이미 폐기된 Refresh Token으로 재발급을 요청하면 서버가 탈취로 보고 해당 사용자의 Refresh Token을 **모두** 폐기한다 → 다시 로그인해야 함. 따라서 동시에 여러 요청이 401을 받아도 **refresh는 한 번만** 호출하고 나머지는 그 결과를 기다리게 한다(단일 비행 처리).
 - 인터셉터 흐름: `401 INVALID_TOKEN` → refresh 1회 → 원 요청 재시도. refresh가 `401`이면 토큰을 지우고 `/login`으로 보낸다. (미사용 만료·최대 기한 경과도 `401 INVALID_TOKEN`)
-- **로그인 상태 유지(AIS-86):** 로그인·코드 교환·연결 확인 요청에 `rememberMe`(Boolean, 선택, 생략 시 `false`). 프론트는 체크하면 `localStorage`, 아니면 `sessionStorage`에 Refresh Token을 두고(읽을 때는 둘 다 봄), 재발급 토큰은 원래 저장소에 쓴다. 로그아웃·비밀번호 변경·갱신 실패 때는 두 저장소 모두 지운다. Google 로그인은 리다이렉트 전에 선택값을 `sessionStorage`에 보관했다가 `/oauth2/token`·`/oauth2/link`에 보낸다.
+- **로그인 상태 유지(AIS-86):** 로그인·코드 교환·연결 확인 요청에 `rememberMe`(Boolean, 선택, 생략 시 `false`). 체크하면 `Max-Age` 쿠키(최대 기한까지), 아니면 세션 쿠키(브라우저를 닫으면 사라짐). 쿠키는 브라우저 단위라 모든 탭이 같은 로그인 상태다. 시작할 때 `/refresh`를 한 번 시도하고 `401`이면 로그아웃 상태. 로그아웃·비밀번호 변경은 `BroadcastChannel`(없으면 `localStorage` 신호 키)로 다른 탭에 알린다. 이전 버전의 `localStorage` 키 `ai-interview.refreshToken`은 시작할 때 지운다. Google 로그인은 리다이렉트 전에 선택값을 `sessionStorage`에 보관했다가 `/oauth2/token`·`/oauth2/link`에 보낸다.
 
 ### 1-3. 공통 에러 응답 (3-2 문서 1-3)
 
@@ -151,8 +155,8 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 | `POST /api/v1/auth/email-verifications/confirm` | Public | `{email, code}` | `204` 인증 완료 (2-4) |
 | `POST /api/v1/auth/signup` | Public | `{loginId, password, name, email}` | `201` `{userId}`. 같은 `email`로 인증 후 30분 안이어야 함 |
 | `POST /api/v1/auth/login` | Public | `{loginId, password, rememberMe?}` | `200` 토큰 응답 (1-2). 5회 연속 실패 시 `423 ACCOUNT_LOCKED` |
-| `POST /api/v1/auth/refresh` | Public | `{refreshToken}` | `200` 토큰 응답 (Rotation) |
-| `POST /api/v1/auth/logout` | Public | `{refreshToken}` | `204` (이미 폐기·없는 토큰도 `204`) |
+| `POST /api/v1/auth/refresh` | Public | 본문 없음 (쿠키) | `200` 토큰 응답 + 새 쿠키 (Rotation). 쿠키 없음·무효 `401 INVALID_TOKEN` |
+| `POST /api/v1/auth/logout` | Public | 본문 없음 (쿠키) | `204` 쿠키 삭제 (쿠키 없음·이미 폐기도 `204`) |
 | `GET /oauth2/authorization/google` | Public | 브라우저 이동 (XHR 아님) | 프론트 `/oauth2/callback?code=...` 리다이렉트 |
 | `POST /api/v1/auth/oauth2/token` | Public | `{code, rememberMe?}` | `200` 토큰 응답. 코드 1회용 |
 | `POST /api/v1/auth/oauth2/link` | Public | `{linkToken, password, rememberMe?}` | `200` 토큰 응답 (2-5) |

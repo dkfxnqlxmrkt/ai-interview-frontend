@@ -3,7 +3,7 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { describe, expect, it } from 'vitest'
-import { getRefreshToken, REFRESH_TOKEN_KEY } from '@/auth/token-store'
+import { getAccessToken } from '@/auth/token-store'
 import { oauthRememberMe } from '@/components/login/login-redirect'
 import { routes } from '@/routes'
 import { errorBody, errorResponse, http, HttpResponse, meResponse, server, tokenResponse, url } from '@/test/server'
@@ -67,10 +67,7 @@ describe('로그인 폼', () => {
     await submitLogin('tester', 'password1!')
     await waitFor(() => expect(router.state.location.pathname).toBe('/setup'))
     expect(body).toEqual({ loginId: 'tester', password: 'password1!', rememberMe: false })
-    expect(getRefreshToken()).toBe('refresh-1')
-    // 기본(로그인 상태 유지 해제)은 탭을 닫으면 사라지는 sessionStorage
-    expect(window.sessionStorage.getItem(REFRESH_TOKEN_KEY)).toBe('refresh-1')
-    expect(window.localStorage.getItem(REFRESH_TOKEN_KEY)).toBeNull()
+    expect(getAccessToken()).toBe('access-1')
   })
 
   it('로그인 상태 유지를 체크하면 rememberMe: true로 보내고 localStorage에 저장한다', async () => {
@@ -89,8 +86,6 @@ describe('로그인 폼', () => {
     await submitLogin('tester', 'password1!')
     await waitFor(() => expect(router.state.location.pathname).toBe('/setup'))
     expect(body).toEqual({ loginId: 'tester', password: 'password1!', rememberMe: true })
-    expect(window.localStorage.getItem(REFRESH_TOKEN_KEY)).toBe('refresh-1')
-    expect(window.sessionStorage.getItem(REFRESH_TOKEN_KEY)).toBeNull()
   })
 
   it('보호 라우트에서 넘어온 로그인은 원래 가려던 화면으로 돌아간다', async () => {
@@ -109,7 +104,7 @@ describe('로그인 폼', () => {
     await submitLogin()
     expect(await screen.findByText('아이디 또는 비밀번호가 올바르지 않습니다.')).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/login')
-    expect(getRefreshToken()).toBeNull()
+    expect(getAccessToken()).toBeNull()
   })
 
   it('ACCOUNT_LOCKED이면 잠금 안내를 보여준다', async () => {

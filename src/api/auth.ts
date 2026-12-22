@@ -1,6 +1,6 @@
 // 인증 API (3-2 문서 1장). 토큰 저장은 이 모듈과 client.ts에서만 한다.
 
-import { apiFetch, apiUrl, refreshSession } from '@/api/client'
+import { apiFetch, OAUTH2_BASE_URL, refreshSession } from '@/api/client'
 import type {
   EmailVerificationConfirmRequest,
   EmailVerificationRequest,
@@ -13,7 +13,7 @@ import type {
   SignupResponse,
   TokenResponse,
 } from '@/api/types'
-import { clearTokens, getRefreshToken, setTokens } from '@/auth/token-store'
+import { clearTokens, setTokens } from '@/auth/token-store'
 
 /**
  * 가입 인증 코드(6자리)를 메일로 보낸다 (204, 3-2 문서 1-6). 다시 요청하면 이전 코드는 쓸 수 없다.
@@ -77,13 +77,13 @@ export function signup(request: SignupRequest): Promise<SignupResponse> {
 /** 일반 로그인. 성공하면 토큰을 저장한다. 실패: INVALID_CREDENTIALS(401), ACCOUNT_LOCKED(423), INVALID_INPUT(400) */
 export async function login(request: LoginRequest): Promise<TokenResponse> {
   const tokens = await apiFetch<TokenResponse>('/api/v1/auth/login', { method: 'POST', body: request, auth: false })
-  setTokens(tokens, request.rememberMe ?? false)
+  setTokens(tokens)
   return tokens
 }
 
 /**
  * 토큰 재발급 (Rotation). client.ts의 단일 비행 갱신을 그대로 쓴다.
- * 저장된 Refresh Token을 쓰며, 동시 호출은 같은 요청을 기다린다.
+ * Refresh Token 쿠키를 쓰며, 동시 호출은 같은 요청을 기다린다.
  */
 export function refresh(): Promise<TokenResponse> {
   return refreshSession()
@@ -96,7 +96,7 @@ export async function exchangeOAuthCode(code: string, rememberMe = false): Promi
     body: { code, rememberMe },
     auth: false,
   })
-  setTokens(tokens, rememberMe)
+  setTokens(tokens)
   return tokens
 }
 
@@ -110,19 +110,17 @@ export async function linkOAuthAccount(request: OAuthLinkRequest): Promise<Token
     body: request,
     auth: false,
   })
-  setTokens(tokens, request.rememberMe ?? false)
+  setTokens(tokens)
   return tokens
 }
 
 /**
- * 로그아웃. 서버에 Refresh Token 폐기를 요청하고(204), 실패해도 로컬 토큰은 지운다.
- * 서버 요청 실패는 무시한다 (이미 폐기·없는 토큰도 서버는 204).
+ * 로그아웃. 서버가 Refresh Token 쿠키의 토큰을 폐기하고 쿠키를 지운다(204). 실패해도 로컬 토큰은 지우고 다른 탭에 알린다.
+ * 서버 요청 실패는 무시한다 (쿠키가 없거나 이미 폐기된 토큰도 서버는 204).
  */
-export async function logout(refreshToken: string | null = getRefreshToken()): Promise<void> {
+export async function logout(): Promise<void> {
   try {
-    if (refreshToken !== null) {
-      await apiFetch<void>('/api/v1/auth/logout', { method: 'POST', body: { refreshToken }, auth: false })
-    }
+    await apiFetch<void>('/api/v1/auth/logout', { method: 'POST', auth: false })
   } catch {
     // 서버 폐기 실패는 무시 (Refresh Token은 미사용 2시간~1일 뒤 만료)
   } finally {
@@ -132,5 +130,5 @@ export async function logout(refreshToken: string | null = getRefreshToken()): P
 
 /** Google 로그인 시작 주소. window.location.assign으로 이동한다 (XHR 아님) */
 export function googleLoginUrl(): string {
-  return apiUrl('/oauth2/authorization/google')
+  return `${OAUTH2_BASE_URL}/oauth2/authorization/google`
 }
