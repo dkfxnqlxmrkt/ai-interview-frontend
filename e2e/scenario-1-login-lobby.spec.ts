@@ -63,3 +63,34 @@ test('일반 로그인 후 대기실 장비 점검을 거쳐 면접 첫 질문�
   expect(tracks.total).toBeGreaterThanOrEqual(4)
   expect(tracks.live, `live 트랙은 면접 화면 카메라·마이크 2개: ${tracks.kinds.join(', ')}`).toBe(2)
 })
+
+// AIS-86: sessionStorage는 탭마다 따로라 같은 context의 새 탭이 "브라우저를 닫고 다시 연 것"을 대신한다
+test('로그인 상태 유지를 체크하지 않으면 새 탭에서 다시 로그인하고, 체크하면 새 탭에서도 유지된다', async ({
+  page,
+  account,
+}) => {
+  async function loginByForm(target: typeof page, rememberMe: boolean) {
+    await target.goto('/login')
+    const checkbox = target.getByRole('checkbox', { name: '로그인 상태 유지' })
+    await expect(checkbox).not.toBeChecked()
+    if (rememberMe) await checkbox.check()
+    await target.getByLabel('아이디').fill(account.loginId)
+    await target.getByLabel('비밀번호').fill(account.password)
+    await target.getByRole('button', { name: '로그인', exact: true }).click()
+    await target.waitForURL('**/setup')
+  }
+
+  // 체크 안 함(기본): 새 탭은 로그인 화면으로 간다
+  await loginByForm(page, false)
+  const second = await page.context().newPage()
+  await second.goto('/history')
+  await second.waitForURL('**/login')
+  await expect(second.getByRole('button', { name: '로그인', exact: true })).toBeVisible()
+
+  // 체크: 새 탭에서도 로그인이 유지된다
+  await loginByForm(second, true)
+  const third = await page.context().newPage()
+  await third.goto('/history')
+  await expect(third.getByRole('heading', { name: '내 면접 이력' })).toBeVisible()
+  expect(third.url()).toContain('/history')
+})

@@ -1,5 +1,5 @@
 // 로그인 성공 후 이동할 경로와 로그인 실패 안내 문구를 정한다.
-// (토큰은 다루지 않는다. 경로 문자열만 sessionStorage에 잠시 보관한다)
+// (토큰은 다루지 않는다. Google 로그인 동안 경로와 "로그인 상태 유지" 선택만 sessionStorage에 잠시 보관한다)
 
 import { clientErrorMessage } from '@/api/errors'
 
@@ -7,6 +7,7 @@ import { clientErrorMessage } from '@/api/errors'
 export const DEFAULT_AFTER_LOGIN = '/setup'
 
 const POST_LOGIN_REDIRECT_KEY = 'ai-interview:post-login-redirect'
+const OAUTH_REMEMBER_ME_KEY = 'ai-interview:oauth-remember-me'
 
 type FromLocation = { pathname?: unknown; search?: unknown; hash?: unknown }
 
@@ -33,9 +34,11 @@ export function redirectTargetFrom(state: unknown): string {
   return `${from.pathname}${search}${hash}`
 }
 
-/** Google 로그인으로 페이지를 떠나기 전에 돌아올 경로를 저장한다 */
-export function savePostLoginRedirect(target: string): void {
+/** Google 로그인으로 페이지를 떠나기 전에 돌아올 경로와 "로그인 상태 유지" 선택을 저장한다 */
+export function savePostLoginRedirect(target: string, rememberMe: boolean): void {
   try {
+    if (rememberMe) sessionStorage.setItem(OAUTH_REMEMBER_ME_KEY, 'true')
+    else sessionStorage.removeItem(OAUTH_REMEMBER_ME_KEY)
     if (target === DEFAULT_AFTER_LOGIN) sessionStorage.removeItem(POST_LOGIN_REDIRECT_KEY)
     else sessionStorage.setItem(POST_LOGIN_REDIRECT_KEY, target)
   } catch {
@@ -43,11 +46,21 @@ export function savePostLoginRedirect(target: string): void {
   }
 }
 
-/** 저장해 둔 경로를 꺼내고 지운다. 없으면 기본 경로 */
+/** Google 로그인 전에 고른 "로그인 상태 유지" (없으면 false). 연결 비밀번호를 다시 입력할 수 있으므로 읽어도 지우지 않는다 */
+export function oauthRememberMe(): boolean {
+  try {
+    return sessionStorage.getItem(OAUTH_REMEMBER_ME_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
+
+/** 로그인을 마친 뒤 저장해 둔 경로를 꺼내고, Google 로그인 보관값(경로·로그인 상태 유지)을 지운다. 없으면 기본 경로 */
 export function consumePostLoginRedirect(): string {
   try {
     const target = sessionStorage.getItem(POST_LOGIN_REDIRECT_KEY)
     sessionStorage.removeItem(POST_LOGIN_REDIRECT_KEY)
+    sessionStorage.removeItem(OAUTH_REMEMBER_ME_KEY)
     if (target && isSafeInternalPath(target) && !isAuthPath(target.split(/[?#]/)[0])) return target
   } catch {
     // 저장소를 쓸 수 없으면 기본 경로로 간다

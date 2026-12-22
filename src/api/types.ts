@@ -98,6 +98,8 @@ export type SignupResponse = {
 export type LoginRequest = {
   loginId: string
   password: string
+  /** 로그인 상태 유지 (선택, 생략하면 false). 유지: 미사용 1일·최대 7일, 아니면 미사용 2시간·최대 12시간 */
+  rememberMe?: boolean
 }
 
 export type RefreshRequest = {
@@ -154,6 +156,8 @@ export type OAuthLinkRequest = {
   linkToken: string
   /** 기존 계정 비밀번호 */
   password: string
+  /** 로그인 상태 유지 (선택, 생략하면 false) */
+  rememberMe?: boolean
 }
 
 export type UserRole = 'ROLE_USER' | 'ROLE_ADMIN'

@@ -1,4 +1,5 @@
-// 토큰 저장소. Access Token은 메모리에만, Refresh Token은 localStorage에 둔다.
+// 토큰 저장소. Access Token은 메모리에만, Refresh Token은 "로그인 상태 유지"를 고르면 localStorage,
+// 아니면 sessionStorage(탭·브라우저를 닫으면 사라짐)에 둔다 (5-1 문서 3-1, AIS-86).
 // 이 모듈의 쓰기 함수(setTokens, clearTokens)는 API 클라이언트 계층(src/api)에서만 호출한다.
 // 토큰 값을 console.*로 남기지 않는다.
 
@@ -28,21 +29,48 @@ const listeners = new Set<Listener>()
  */
 let generation = 0
 
-function readStorage(): string | null {
+/** 저장소 객체. 접근 자체가 막히면(사생활 보호 모드 등) null */
+function getStorage(name: 'sessionStorage' | 'localStorage'): Storage | null {
   try {
-    return window.localStorage.getItem(REFRESH_TOKEN_KEY)
+    return window[name]
   } catch {
-    // 저장소 접근 불가(사생활 보호 모드 등)
     return null
   }
 }
 
-function writeStorage(value: string | null) {
+function storages(): Storage[] {
+  return [getStorage('sessionStorage'), getStorage('localStorage')].filter((s) => s !== null)
+}
+
+/** Refresh Token이 들어 있는 저장소. 두 곳을 모두 본다(배포 전 localStorage에 둔 토큰 포함) */
+function storageHoldingToken(): Storage | null {
+  for (const storage of storages()) {
+    try {
+      if (storage.getItem(REFRESH_TOKEN_KEY) !== null) return storage
+    } catch {
+      // 저장소 접근 불가(사생활 보호 모드 등)
+    }
+  }
+  return null
+}
+
+function readStorage(): string | null {
   try {
-    if (value === null) window.localStorage.removeItem(REFRESH_TOKEN_KEY)
-    else window.localStorage.setItem(REFRESH_TOKEN_KEY, value)
+    return storageHoldingToken()?.getItem(REFRESH_TOKEN_KEY) ?? null
   } catch {
-    // 저장 실패 시 새로고침 후 복구만 안 될 뿐, 현재 탭 동작에는 영향 없음
+    return null
+  }
+}
+
+/** 한 저장소에만 쓰고 다른 저장소의 토큰은 지운다. target이 null이면 두 곳 모두 지운다 */
+function writeStorage(value: string | null, target: Storage | null) {
+  for (const storage of storages()) {
+    try {
+      if (value !== null && storage === target) storage.setItem(REFRESH_TOKEN_KEY, value)
+      else storage.removeItem(REFRESH_TOKEN_KEY)
+    } catch {
+      // 저장 실패 시 새로고침 후 복구만 안 될 뿐, 현재 탭 동작에는 영향 없음
+    }
   }
 }
 
@@ -71,28 +99,46 @@ export function hasRefreshToken(): boolean {
   return readStorage() !== null
 }
 
-/** 로그인·재발급 응답을 저장한다. Rotation이므로 Refresh Token도 항상 교체한다. */
-export function setTokens(tokens: TokenResponse) {
+/**
+ * 로그인·재발급 응답을 저장한다. Rotation이므로 Refresh Token도 항상 교체한다.
+ * rememberMe: 로그인 때 고른 값(true → localStorage, false → sessionStorage).
+ * 생략(재발급)하면 지금 토큰이 있는 저장소에 그대로 쓴다.
+ */
+export function setTokens(tokens: TokenResponse, rememberMe?: boolean) {
   accessToken = tokens.accessToken
   accessTokenExpiresAt = Date.now() + tokens.expiresIn * 1000
-  writeStorage(tokens.refreshToken)
+  const target =
+    rememberMe === undefined
+      ? (storageHoldingToken() ?? getStorage('localStorage'))
+      : getStorage(rememberMe ? 'localStorage' : 'sessionStorage')
+  writeStorage(tokens.refreshToken, target)
   emit({ type: 'updated' })
 }
 
-/** 토큰을 모두 지우고 구독자에게 알린다. */
+/** 토큰을 모두(두 저장소 모두) 지우고 구독자에게 알린다. */
 export function clearTokens(reason: TokenClearReason) {
   generation++
   accessToken = null
   accessTokenExpiresAt = null
-  writeStorage(null)
+  writeStorage(null, null)
   emit({ type: 'cleared', reason })
+}
+
+function readSessionToken(): string | null {
+  try {
+    return getStorage('sessionStorage')?.getItem(REFRESH_TOKEN_KEY) ?? null
+  } catch {
+    return null
+  }
 }
 
 /** 다른 탭에서 Refresh Token이 바뀌거나 지워진 것을 반영한다. */
 function handleStorage(event: StorageEvent) {
-  if (event.storageArea !== window.localStorage) return
+  if (event.storageArea !== getStorage('localStorage')) return
   // key가 null이면 localStorage.clear()
   if (event.key !== null && event.key !== REFRESH_TOKEN_KEY) return
+  // 이 탭이 sessionStorage로 로그인했으면 다른 탭의 localStorage 변화와 무관하다
+  if (readSessionToken() !== null) return
   if (event.newValue === null) {
     // 다른 탭에서 로그아웃 → 이 탭의 Access Token도 버린다
     generation++
@@ -101,7 +147,7 @@ function handleStorage(event: StorageEvent) {
     emit({ type: 'cleared', reason: 'external' })
   }
   // 다른 탭이 재발급해 Refresh Token이 바뀐 경우: 이 탭의 Access Token은 만료 전까지 유효하고,
-  // 다음 갱신 때 localStorage에서 새 Refresh Token을 읽으므로 따로 처리하지 않는다.
+  // 다음 갱신 때 저장소에서 새 Refresh Token을 읽으므로 따로 처리하지 않는다.
 }
 
 /** 토큰 변경을 구독한다. 반환 함수로 해제한다. */

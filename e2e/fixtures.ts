@@ -30,7 +30,7 @@ export const test = base.extend<Fixtures>({
   },
 
   authedPage: async ({ page, tokens }, use) => {
-    // 앱 token-store 방식 그대로: Access Token은 메모리, Refresh Token은 localStorage.
+    // "로그인 상태 유지"를 고른 것과 같다: Access Token은 메모리, Refresh Token은 localStorage.
     // Rotation으로 앱이 새 토큰을 저장한 뒤에는 덮어쓰지 않도록, 비어 있을 때만 넣는다.
     await page.addInitScript(
       ([key, value]) => {

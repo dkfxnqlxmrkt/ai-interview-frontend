@@ -7,7 +7,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { AuthField } from '@/components/login/auth-field'
-import { ACCOUNT_LOCKED_MESSAGE, consumePostLoginRedirect } from '@/components/login/login-redirect'
+import { ACCOUNT_LOCKED_MESSAGE, consumePostLoginRedirect, oauthRememberMe } from '@/components/login/login-redirect'
 
 type FormAlert = { title: string; message: string; traceId: string | null }
 
@@ -33,7 +33,7 @@ export function OAuthLinkForm({ linkToken }: { linkToken: string }) {
     setPasswordError(undefined)
     setFormAlert(null)
     try {
-      await completeOAuthLink(linkToken, typeof password === 'string' ? password : '')
+      await completeOAuthLink(linkToken, typeof password === 'string' ? password : '', oauthRememberMe())
       navigate(consumePostLoginRedirect(), { replace: true })
       return
     } catch (error) {

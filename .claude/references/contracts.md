@@ -53,7 +53,7 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 | 구분 | Access Token | Refresh Token |
 | --- | --- | --- |
 | 형식 | JWT (HS256). 클레임 `sub`(사용자 idx), `role`, `iss=ai-interview` | 256비트 난수 문자열(Base64URL). JWT 아님 |
-| 유효 기간 | 30분 | 14일 |
+| 유효 기간 | 30분 | 로그인 상태 유지: 미사용 1일·최대 7일 / 유지 안 함(기본): 미사용 2시간·최대 12시간. 재발급해도 최대 기한은 늘지 않음 |
 | 사용 | `Authorization: Bearer {accessToken}` | `POST /api/v1/auth/refresh` 본문 |
 
 로그인·재발급·코드 교환 응답 (`200 OK`, 세 API 공통):
@@ -70,7 +70,8 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 - `expiresIn`: Access Token 유효 시간(초)
 - **Rotation:** 재발급할 때마다 Access·Refresh 둘 다 새로 받는다. 받은 새 Refresh Token으로 반드시 교체 저장한다.
 - **재사용 탐지:** 이미 폐기된 Refresh Token으로 재발급을 요청하면 서버가 탈취로 보고 해당 사용자의 Refresh Token을 **모두** 폐기한다 → 다시 로그인해야 함. 따라서 동시에 여러 요청이 401을 받아도 **refresh는 한 번만** 호출하고 나머지는 그 결과를 기다리게 한다(단일 비행 처리).
-- 인터셉터 흐름: `401 INVALID_TOKEN` → refresh 1회 → 원 요청 재시도. refresh가 `401`이면 토큰을 지우고 `/login`으로 보낸다.
+- 인터셉터 흐름: `401 INVALID_TOKEN` → refresh 1회 → 원 요청 재시도. refresh가 `401`이면 토큰을 지우고 `/login`으로 보낸다. (미사용 만료·최대 기한 경과도 `401 INVALID_TOKEN`)
+- **로그인 상태 유지(AIS-86):** 로그인·코드 교환·연결 확인 요청에 `rememberMe`(Boolean, 선택, 생략 시 `false`). 프론트는 체크하면 `localStorage`, 아니면 `sessionStorage`에 Refresh Token을 두고(읽을 때는 둘 다 봄), 재발급 토큰은 원래 저장소에 쓴다. 로그아웃·비밀번호 변경·갱신 실패 때는 두 저장소 모두 지운다. Google 로그인은 리다이렉트 전에 선택값을 `sessionStorage`에 보관했다가 `/oauth2/token`·`/oauth2/link`에 보낸다.
 
 ### 1-3. 공통 에러 응답 (3-2 문서 1-3)
 
@@ -149,12 +150,12 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 | `POST /api/v1/auth/email-verifications` | Public | `{email}` | `204` 6자리 코드 메일 발송 (2-4) |
 | `POST /api/v1/auth/email-verifications/confirm` | Public | `{email, code}` | `204` 인증 완료 (2-4) |
 | `POST /api/v1/auth/signup` | Public | `{loginId, password, name, email}` | `201` `{userId}`. 같은 `email`로 인증 후 30분 안이어야 함 |
-| `POST /api/v1/auth/login` | Public | `{loginId, password}` | `200` 토큰 응답 (1-2). 5회 연속 실패 시 `423 ACCOUNT_LOCKED` |
+| `POST /api/v1/auth/login` | Public | `{loginId, password, rememberMe?}` | `200` 토큰 응답 (1-2). 5회 연속 실패 시 `423 ACCOUNT_LOCKED` |
 | `POST /api/v1/auth/refresh` | Public | `{refreshToken}` | `200` 토큰 응답 (Rotation) |
 | `POST /api/v1/auth/logout` | Public | `{refreshToken}` | `204` (이미 폐기·없는 토큰도 `204`) |
 | `GET /oauth2/authorization/google` | Public | 브라우저 이동 (XHR 아님) | 프론트 `/oauth2/callback?code=...` 리다이렉트 |
-| `POST /api/v1/auth/oauth2/token` | Public | `{code}` | `200` 토큰 응답. 코드 1회용 |
-| `POST /api/v1/auth/oauth2/link` | Public | `{linkToken, password}` | `200` 토큰 응답 (2-5) |
+| `POST /api/v1/auth/oauth2/token` | Public | `{code, rememberMe?}` | `200` 토큰 응답. 코드 1회용 |
+| `POST /api/v1/auth/oauth2/link` | Public | `{linkToken, password, rememberMe?}` | `200` 토큰 응답 (2-5) |
 | `POST /api/v1/auth/login-id-recovery` | Public | `{email}` | `204` 가입 여부와 관계없이 같음 (2-6) |
 | `POST /api/v1/auth/login-id-recovery/confirm` | Public | `{email, code}` | `200` `{loginId: string\|null, oauthProviders: string[]}` (2-6) |
 | `POST /api/v1/auth/password-reset` | Public | `{loginId, email}` | `204` 둘이 같은 계정일 때만 메일, 응답은 항상 같음 (2-6) |
@@ -171,7 +172,7 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 1. 프론트가 `window.location`을 `{VITE_API_BASE_URL}/oauth2/authorization/google`로 이동 → Google 로그인·동의
 2. Google → Core API `/login/oauth2/code/google` 콜백 → 사용자 조회·연결·신규 가입 (프론트 무관)
 3. Core API가 `{OAUTH2_REDIRECT_URI}?code={일회용 코드}`로 리다이렉트. 로컬 `OAUTH2_REDIRECT_URI` = `http://localhost:5173/oauth2/callback`. **코드 유효 60초**
-4. 프론트 `/oauth2/callback`에서 `POST /api/v1/auth/oauth2/token {code}` → 토큰 저장 → `/setup`(또는 원래 가려던 화면)
+4. 프론트 `/oauth2/callback`에서 `POST /api/v1/auth/oauth2/token {code, rememberMe}` → 토큰 저장 → `/setup`(또는 원래 가려던 화면)
    - 코드는 사용 즉시 삭제 → 같은 코드로 다시 요청하면 `401 INVALID_AUTHORIZATION_CODE`. React StrictMode 개발 모드의 effect 이중 실행으로 **두 번 교환하지 않도록** 막는다.
    - 교환 후 URL에서 `code`를 지운다 (`replace` 이동).
 - 비밀번호 확인이 필요한 연결이면 `?code=` 대신 `?linkToken={연결 대기 토큰}` (2-5)
@@ -225,7 +226,7 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 ### 2-5. Google 계정 연결 확인 (3-2 문서 1-7, AIS-84)
 
 - 같은 Google 계정이 연결된 사용자가 없고 같은 이메일의 사용자가 있을 때: Gmail·회사용(`hd`) 계정은 바로 연결(`?code=`), 그 밖은 `?linkToken=`(256비트 Base64URL, 유효 10분, 쿼리에 이메일·아이디 없음)
-- 프론트는 비밀번호 확인 화면에서 `POST /auth/oauth2/link {linkToken, password}` → `200` 토큰 응답. 연결한 뒤에는 다시 묻지 않음
+- 프론트는 비밀번호 확인 화면에서 `POST /auth/oauth2/link {linkToken, password, rememberMe}` → `200` 토큰 응답. 연결한 뒤에는 다시 묻지 않음
 - `401 INVALID_OAUTH2_LINK_TOKEN`(Google 로그인 다시), `401 INVALID_CREDENTIALS`(토큰은 남아 재입력 가능), `423 ACCOUNT_LOCKED`, `409 DUPLICATE_EMAIL`(그 사이 다른 Google 계정이 연결됨)
 
 

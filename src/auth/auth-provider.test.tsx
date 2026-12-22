@@ -163,7 +163,7 @@ describe('AuthProvider', () => {
         http.post(url('/api/v1/auth/login'), () => errorResponse(500, 'INTERNAL_ERROR')),
       )
       const auth = renderCapture()
-      const error = await catchAny(auth.signup(request))
+      const error = await catchAny(auth.signup(request, false))
       expect(error).toBeInstanceOf(SignupLoginFailedError)
       expect(isSignupLoginFailedError(error)).toBe(true)
       if (!isSignupLoginFailedError(error)) return
@@ -183,7 +183,7 @@ describe('AuthProvider', () => {
         }),
       )
       const auth = renderCapture()
-      const error = await catchAny(auth.signup(request))
+      const error = await catchAny(auth.signup(request, false))
       expect(isSignupLoginFailedError(error)).toBe(false)
       expect(isApiError(error)).toBe(true)
       if (!isApiError(error)) return

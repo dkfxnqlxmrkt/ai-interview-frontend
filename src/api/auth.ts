@@ -77,7 +77,7 @@ export function signup(request: SignupRequest): Promise<SignupResponse> {
 /** 일반 로그인. 성공하면 토큰을 저장한다. 실패: INVALID_CREDENTIALS(401), ACCOUNT_LOCKED(423), INVALID_INPUT(400) */
 export async function login(request: LoginRequest): Promise<TokenResponse> {
   const tokens = await apiFetch<TokenResponse>('/api/v1/auth/login', { method: 'POST', body: request, auth: false })
-  setTokens(tokens)
+  setTokens(tokens, request.rememberMe ?? false)
   return tokens
 }
 
@@ -90,13 +90,13 @@ export function refresh(): Promise<TokenResponse> {
 }
 
 /** Google 로그인 콜백의 일회용 코드(유효 60초, 1회용)를 토큰으로 교환하고 저장한다. 실패: INVALID_AUTHORIZATION_CODE(401) */
-export async function exchangeOAuthCode(code: string): Promise<TokenResponse> {
+export async function exchangeOAuthCode(code: string, rememberMe = false): Promise<TokenResponse> {
   const tokens = await apiFetch<TokenResponse>('/api/v1/auth/oauth2/token', {
     method: 'POST',
-    body: { code },
+    body: { code, rememberMe },
     auth: false,
   })
-  setTokens(tokens)
+  setTokens(tokens, rememberMe)
   return tokens
 }
 
@@ -110,7 +110,7 @@ export async function linkOAuthAccount(request: OAuthLinkRequest): Promise<Token
     body: request,
     auth: false,
   })
-  setTokens(tokens)
+  setTokens(tokens, request.rememberMe ?? false)
   return tokens
 }
 
@@ -124,7 +124,7 @@ export async function logout(refreshToken: string | null = getRefreshToken()): P
       await apiFetch<void>('/api/v1/auth/logout', { method: 'POST', body: { refreshToken }, auth: false })
     }
   } catch {
-    // 서버 폐기 실패는 무시 (Refresh Token은 14일 뒤 만료)
+    // 서버 폐기 실패는 무시 (Refresh Token은 미사용 2시간~1일 뒤 만료)
   } finally {
     clearTokens('logout')
   }

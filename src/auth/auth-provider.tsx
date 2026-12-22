@@ -37,10 +37,10 @@ function restoreSession(): Promise<UserResponse | null> {
 // OAuth 일회용 코드 교환. 같은 코드로 두 번 요청하면 401 INVALID_AUTHORIZATION_CODE이므로 코드별로 한 번만 보낸다.
 const oauthExchanges = new Map<string, Promise<TokenResponse>>()
 
-function exchangeOnce(code: string): Promise<TokenResponse> {
+function exchangeOnce(code: string, rememberMe: boolean): Promise<TokenResponse> {
   let pending = oauthExchanges.get(code)
   if (pending === undefined) {
-    pending = authApi.exchangeOAuthCode(code)
+    pending = authApi.exchangeOAuthCode(code, rememberMe)
     oauthExchanges.set(code, pending)
   }
   return pending
@@ -92,20 +92,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const loginWithPassword = useCallback(
-    async (loginId: string, password: string) => {
-      await authApi.login({ loginId, password })
+    async (loginId: string, password: string, rememberMe: boolean) => {
+      await authApi.login({ loginId, password, rememberMe })
       return loadUserAfterLogin()
     },
     [loadUserAfterLogin],
   )
 
   const signup = useCallback(
-    async (request: SignupRequest) => {
+    async (request: SignupRequest, rememberMe: boolean) => {
       // 가입 자체 실패는 ApiError 그대로 던진다
       await authApi.signup(request)
       // 가입 이후 단계(자동 로그인·프로필 조회) 실패는 가입 실패와 구분한다
       try {
-        await authApi.login({ loginId: request.loginId, password: request.password })
+        await authApi.login({ loginId: request.loginId, password: request.password, rememberMe })
         return await loadUserAfterLogin()
       } catch (error) {
         throw new SignupLoginFailedError(request.loginId, error)
@@ -115,16 +115,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   )
 
   const completeOAuthLogin = useCallback(
-    async (code: string) => {
-      await exchangeOnce(code)
+    async (code: string, rememberMe: boolean) => {
+      await exchangeOnce(code, rememberMe)
       return loadUserAfterLogin()
     },
     [loadUserAfterLogin],
   )
 
   const completeOAuthLink = useCallback(
-    async (linkToken: string, password: string) => {
-      await authApi.linkOAuthAccount({ linkToken, password })
+    async (linkToken: string, password: string, rememberMe: boolean) => {
+      await authApi.linkOAuthAccount({ linkToken, password, rememberMe })
       return loadUserAfterLogin()
     },
     [loadUserAfterLogin],

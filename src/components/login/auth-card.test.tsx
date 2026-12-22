@@ -3,7 +3,8 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { describe, expect, it } from 'vitest'
-import { getRefreshToken } from '@/auth/token-store'
+import { getRefreshToken, REFRESH_TOKEN_KEY } from '@/auth/token-store'
+import { oauthRememberMe } from '@/components/login/login-redirect'
 import { routes } from '@/routes'
 import { errorBody, errorResponse, http, HttpResponse, meResponse, server, tokenResponse, url } from '@/test/server'
 
@@ -65,8 +66,31 @@ describe('로그인 폼', () => {
     const router = renderLogin()
     await submitLogin('tester', 'password1!')
     await waitFor(() => expect(router.state.location.pathname).toBe('/setup'))
-    expect(body).toEqual({ loginId: 'tester', password: 'password1!' })
+    expect(body).toEqual({ loginId: 'tester', password: 'password1!', rememberMe: false })
     expect(getRefreshToken()).toBe('refresh-1')
+    // 기본(로그인 상태 유지 해제)은 탭을 닫으면 사라지는 sessionStorage
+    expect(window.sessionStorage.getItem(REFRESH_TOKEN_KEY)).toBe('refresh-1')
+    expect(window.localStorage.getItem(REFRESH_TOKEN_KEY)).toBeNull()
+  })
+
+  it('로그인 상태 유지를 체크하면 rememberMe: true로 보내고 localStorage에 저장한다', async () => {
+    let body: unknown
+    server.use(
+      http.post(url('/api/v1/auth/login'), async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json(tokenResponse(1))
+      }),
+      http.get(url('/api/v1/users/me'), () => HttpResponse.json(meResponse)),
+    )
+    const router = renderLogin()
+    const checkbox = await screen.findByRole('checkbox', { name: '로그인 상태 유지' })
+    expect(checkbox).not.toBeChecked()
+    await userEvent.click(checkbox)
+    await submitLogin('tester', 'password1!')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/setup'))
+    expect(body).toEqual({ loginId: 'tester', password: 'password1!', rememberMe: true })
+    expect(window.localStorage.getItem(REFRESH_TOKEN_KEY)).toBe('refresh-1')
+    expect(window.sessionStorage.getItem(REFRESH_TOKEN_KEY)).toBeNull()
   })
 
   it('보호 라우트에서 넘어온 로그인은 원래 가려던 화면으로 돌아간다', async () => {
@@ -197,6 +221,22 @@ describe('로그인 폼', () => {
       renderLogin()
       await userEvent.click(await screen.findByRole('button', { name: 'Google로 계속하기' }))
       expect(assign).toHaveBeenCalledWith('http://localhost:8080/oauth2/authorization/google')
+      expect(oauthRememberMe()).toBe(false)
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: original })
+    }
+  })
+
+  it('Google 로그인 전에 로그인 상태 유지 선택을 보관한다', async () => {
+    const assign = vi.fn()
+    const original = window.location
+    Object.defineProperty(window, 'location', { configurable: true, value: { ...original, assign } })
+    try {
+      renderLogin()
+      await userEvent.click(await screen.findByRole('checkbox', { name: '로그인 상태 유지' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Google로 계속하기' }))
+      expect(assign).toHaveBeenCalled()
+      expect(oauthRememberMe()).toBe(true)
     } finally {
       Object.defineProperty(window, 'location', { configurable: true, value: original })
     }
