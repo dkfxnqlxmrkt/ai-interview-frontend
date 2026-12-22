@@ -1,5 +1,5 @@
-import { vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { afterEach, vi } from 'vitest'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { describe, expect, it } from 'vitest'
@@ -17,6 +17,39 @@ async function submitLogin(loginId = 'tester', password = 'wrong-password') {
   await userEvent.type(await screen.findByLabelText('아이디'), loginId)
   await userEvent.type(screen.getByLabelText('비밀번호'), password)
   await userEvent.click(screen.getByRole('button', { name: '로그인' }))
+}
+
+const noContent = () => new HttpResponse(null, { status: 204 })
+
+/** 이메일 인증 코드 요청·확인을 성공시키고 화면에서 인증을 마친다. 보낸 요청 본문을 돌려준다 */
+async function verifyEmail(email = 'user@example.com', code = '123456') {
+  const bodies: unknown[] = []
+  server.use(
+    http.post(url('/api/v1/auth/email-verifications'), async ({ request }) => {
+      bodies.push(await request.json())
+      return noContent()
+    }),
+    http.post(url('/api/v1/auth/email-verifications/confirm'), async ({ request }) => {
+      bodies.push(await request.json())
+      return noContent()
+    }),
+  )
+  await userEvent.type(screen.getByLabelText('이메일'), email)
+  await userEvent.click(screen.getByRole('button', { name: '인증 코드 받기' }))
+  await userEvent.type(await screen.findByLabelText('인증 코드'), code)
+  await userEvent.click(screen.getByRole('button', { name: '확인' }))
+  expect(await screen.findByText('인증 완료')).toBeInTheDocument()
+  return bodies
+}
+
+async function openSignup() {
+  await userEvent.click(await screen.findByRole('tab', { name: '회원가입' }))
+}
+
+async function fillSignup(loginId = 'tester') {
+  await userEvent.type(screen.getByLabelText('이름'), '홍길동')
+  await userEvent.type(screen.getByLabelText('아이디'), loginId)
+  await userEvent.type(screen.getByLabelText('비밀번호'), 'password1!')
 }
 
 describe('로그인 폼', () => {
@@ -96,12 +129,10 @@ describe('로그인 폼', () => {
       ),
     )
     renderLogin()
-    await userEvent.click(await screen.findByRole('tab', { name: '회원가입' }))
-    await userEvent.type(screen.getByLabelText('이름'), '홍길동')
-    await userEvent.type(screen.getByLabelText('아이디'), 'tester')
-    await userEvent.type(screen.getByLabelText('이메일'), 'user@example.com')
-    await userEvent.type(screen.getByLabelText('비밀번호'), 'password1!')
-    await userEvent.click(screen.getByRole('button', { name: '회원가입' }))
+    await openSignup()
+    await fillSignup()
+    await verifyEmail()
+    await userEvent.click(screen.getByRole('button', { name: '가입하기' }))
     expect(await screen.findByText('이미 사용 중인 아이디입니다.')).toBeInTheDocument()
   })
 
@@ -115,12 +146,10 @@ describe('로그인 폼', () => {
       ),
     )
     renderLogin()
-    await userEvent.click(await screen.findByRole('tab', { name: '회원가입' }))
-    await userEvent.type(screen.getByLabelText('이름'), '홍길동')
-    await userEvent.type(screen.getByLabelText('아이디'), 'tester')
-    await userEvent.type(screen.getByLabelText('이메일'), 'user@example.com')
-    await userEvent.type(screen.getByLabelText('비밀번호'), 'password1!')
-    await userEvent.click(screen.getByRole('button', { name: '회원가입' }))
+    await openSignup()
+    await fillSignup()
+    await verifyEmail()
+    await userEvent.click(screen.getByRole('button', { name: '가입하기' }))
     expect(await screen.findByText('올바른 형식의 이메일 주소여야 합니다')).toBeInTheDocument()
     expect(screen.getByLabelText('이메일')).toHaveAccessibleDescription(/올바른 형식의 이메일/)
     expect(screen.getByLabelText('이름')).toHaveAccessibleDescription(/이름은 100자 이하/)
@@ -132,12 +161,10 @@ describe('로그인 폼', () => {
       http.post(url('/api/v1/auth/login'), () => errorResponse(500, 'INTERNAL_ERROR', '서버 오류입니다.')),
     )
     const router = renderLogin()
-    await userEvent.click(await screen.findByRole('tab', { name: '회원가입' }))
-    await userEvent.type(screen.getByLabelText('이름'), '홍길동')
-    await userEvent.type(screen.getByLabelText('아이디'), 'new_user')
-    await userEvent.type(screen.getByLabelText('이메일'), 'user@example.com')
-    await userEvent.type(screen.getByLabelText('비밀번호'), 'password1!')
-    await userEvent.click(screen.getByRole('button', { name: '회원가입' }))
+    await openSignup()
+    await fillSignup('new_user')
+    await verifyEmail()
+    await userEvent.click(screen.getByRole('button', { name: '가입하기' }))
 
     const notice = await screen.findByRole('status')
     expect(notice).toHaveTextContent('가입은 완료되었습니다. 로그인해 주세요.')
@@ -173,5 +200,205 @@ describe('로그인 폼', () => {
     } finally {
       Object.defineProperty(window, 'location', { configurable: true, value: original })
     }
+  })
+})
+
+describe('회원가입 이메일 인증', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('인증을 마치기 전에는 가입 버튼이 꺼져 있고, 인증한 이메일로 가입한다', async () => {
+    let signupBody: unknown
+    server.use(
+      http.post(url('/api/v1/auth/signup'), async ({ request }) => {
+        signupBody = await request.json()
+        return HttpResponse.json({ userId: 7 }, { status: 201 })
+      }),
+      http.post(url('/api/v1/auth/login'), () => HttpResponse.json(tokenResponse(1))),
+      http.get(url('/api/v1/users/me'), () => HttpResponse.json(meResponse)),
+    )
+    const router = renderLogin()
+    await openSignup()
+    await fillSignup()
+    expect(screen.getByRole('button', { name: '가입하기' })).toBeDisabled()
+    expect(screen.getByText('이메일 인증을 마치면 가입할 수 있어요.')).toBeInTheDocument()
+
+    const bodies = await verifyEmail('user@example.com', '654321')
+    expect(bodies).toEqual([{ email: 'user@example.com' }, { email: 'user@example.com', code: '654321' }])
+    expect(screen.queryByLabelText('인증 코드')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '가입하기' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/setup'))
+    expect(signupBody).toEqual({ name: '홍길동', loginId: 'tester', email: 'user@example.com', password: 'password1!' })
+  })
+
+  it('인증 후 이메일을 바꾸면 다시 인증해야 한다', async () => {
+    renderLogin()
+    await openSignup()
+    await verifyEmail()
+    await userEvent.type(screen.getByLabelText('이메일'), 'x')
+    expect(screen.queryByText('인증 완료')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '인증 코드 받기' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '가입하기' })).toBeDisabled()
+  })
+
+  it('재발송은 60초 동안 막고 남은 초를 보여준다. 코드 남은 유효 시간도 보여준다', async () => {
+    // vitest 가짜 타이머는 performance.now도 함께 움직인다
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    let requests = 0
+    server.use(
+      http.post(url('/api/v1/auth/email-verifications'), () => {
+        requests++
+        return noContent()
+      }),
+    )
+    renderLogin()
+    await user.click(await screen.findByRole('tab', { name: '회원가입' }))
+    await user.type(screen.getByLabelText('이메일'), 'user@example.com')
+    await user.click(screen.getByRole('button', { name: '인증 코드 받기' }))
+    expect(await screen.findByRole('button', { name: '다시 받기 (60초)' })).toBeDisabled()
+    expect(screen.getByText(/남은 시간 10:00/)).toBeInTheDocument()
+
+    await act(() => vi.advanceTimersByTimeAsync(58_000))
+    expect(screen.getByRole('button', { name: /다시 받기 \(\d초\)/ })).toBeDisabled()
+    await act(() => vi.advanceTimersByTimeAsync(2_000))
+    const resend = screen.getByRole('button', { name: '다시 받기' })
+    expect(resend).toBeEnabled()
+    expect(screen.getByText(/남은 시간 9:0\d/)).toBeInTheDocument()
+
+    await user.click(resend)
+    expect(await screen.findByRole('button', { name: /다시 받기 \(\d+초\)/ })).toBeDisabled()
+    expect(requests).toBe(2)
+
+    // 10분이 지나면 확인을 막고 다시 받으라고 안내한다
+    await act(() => vi.advanceTimersByTimeAsync(600_000))
+    expect(screen.getByText('인증 코드가 만료되었습니다. 코드를 다시 받아 주세요.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '확인' })).toBeDisabled()
+  })
+
+  it('이미 가입된 이메일(DUPLICATE_EMAIL)이면 로그인 탭으로 안내한다', async () => {
+    server.use(
+      http.post(url('/api/v1/auth/email-verifications'), () =>
+        errorResponse(409, 'DUPLICATE_EMAIL', '이미 사용 중인 이메일입니다.'),
+      ),
+    )
+    renderLogin()
+    await openSignup()
+    await userEvent.type(screen.getByLabelText('이메일'), 'user@example.com')
+    await userEvent.click(screen.getByRole('button', { name: '인증 코드 받기' }))
+    expect(await screen.findByText(/이미 가입된 이메일입니다/)).toBeInTheDocument()
+    expect(screen.getByLabelText('이메일')).toHaveAccessibleDescription(/이미 가입된 이메일/)
+    await userEvent.click(screen.getByRole('button', { name: '로그인하기' }))
+    expect(screen.getByRole('tab', { name: '로그인' })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it.each([
+    [503, 'EMAIL_SEND_FAILED', '인증 메일을 보내지 못했습니다. 잠시 후 다시 시도해 주세요.'],
+    [400, 'INVALID_INPUT', '요청 값이 올바르지 않습니다.'],
+  ] as const)('코드 요청 %s %s는 이메일 아래에 안내하고 다시 요청할 수 있다', async (status, code, text) => {
+    server.use(
+      http.post(url('/api/v1/auth/email-verifications'), () =>
+        errorResponse(status, code, '요청 값이 올바르지 않습니다.'),
+      ),
+    )
+    renderLogin()
+    await openSignup()
+    await userEvent.type(screen.getByLabelText('이메일'), 'user@example.com')
+    await userEvent.click(screen.getByRole('button', { name: '인증 코드 받기' }))
+    expect(await screen.findByText(text)).toBeInTheDocument()
+    expect(screen.queryByLabelText('인증 코드')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '인증 코드 받기' })).toBeEnabled()
+  })
+
+  it('1분 안에 다시 요청(EMAIL_VERIFICATION_TOO_FREQUENT)하면 받은 코드를 입력하게 하고 재발송을 막는다', async () => {
+    server.use(
+      http.post(url('/api/v1/auth/email-verifications'), () =>
+        errorResponse(429, 'EMAIL_VERIFICATION_TOO_FREQUENT', '잠시 후 다시 요청해 주세요.'),
+      ),
+    )
+    renderLogin()
+    await openSignup()
+    await userEvent.type(screen.getByLabelText('이메일'), 'user@example.com')
+    await userEvent.click(screen.getByRole('button', { name: '인증 코드 받기' }))
+    expect(await screen.findByLabelText('인증 코드')).toBeInTheDocument()
+    expect(screen.getByText(/인증 코드를 방금 보냈습니다/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /다시 받기 \(\d+초\)/ })).toBeDisabled()
+  })
+
+  it.each([
+    [400, 'INVALID_VERIFICATION_CODE', '인증 코드가 올바르지 않습니다. 다시 확인해 주세요.'],
+    [400, 'VERIFICATION_CODE_EXPIRED', '인증 코드가 만료되었습니다. 코드를 다시 받아 주세요.'],
+    [429, 'VERIFICATION_ATTEMPTS_EXCEEDED', '인증 코드를 5회 틀렸습니다. 코드를 다시 받아 주세요.'],
+  ] as const)('코드 확인 %s %s 안내', async (status, code, text) => {
+    server.use(
+      http.post(url('/api/v1/auth/email-verifications'), noContent),
+      http.post(url('/api/v1/auth/email-verifications/confirm'), () => errorResponse(status, code)),
+    )
+    renderLogin()
+    await openSignup()
+    await userEvent.type(screen.getByLabelText('이메일'), 'user@example.com')
+    await userEvent.click(screen.getByRole('button', { name: '인증 코드 받기' }))
+    const codeInput = await screen.findByLabelText('인증 코드')
+    await userEvent.type(codeInput, '111111')
+    await userEvent.click(screen.getByRole('button', { name: '확인' }))
+    expect(await screen.findByText(text)).toBeInTheDocument()
+    expect(codeInput).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByRole('button', { name: '가입하기' })).toBeDisabled()
+  })
+
+  it('코드는 숫자 6자리여야 확인할 수 있다', async () => {
+    server.use(http.post(url('/api/v1/auth/email-verifications'), noContent))
+    renderLogin()
+    await openSignup()
+    await userEvent.type(screen.getByLabelText('이메일'), 'user@example.com')
+    await userEvent.click(screen.getByRole('button', { name: '인증 코드 받기' }))
+    const codeInput = await screen.findByLabelText('인증 코드')
+    await userEvent.type(codeInput, '12a34')
+    expect(codeInput).toHaveValue('1234')
+    expect(screen.getByRole('button', { name: '확인' })).toBeDisabled()
+  })
+
+  it('가입이 EMAIL_NOT_VERIFIED(인증 후 30분 지남)이면 다시 인증하게 한다', async () => {
+    server.use(
+      http.post(url('/api/v1/auth/signup'), () =>
+        errorResponse(400, 'EMAIL_NOT_VERIFIED', '이메일 인증이 필요합니다.'),
+      ),
+    )
+    renderLogin()
+    await openSignup()
+    await fillSignup()
+    await verifyEmail()
+    await userEvent.click(screen.getByRole('button', { name: '가입하기' }))
+    expect(
+      await screen.findByText('이메일 인증 후 30분이 지났습니다. 인증 코드를 다시 받아 주세요.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('인증 완료')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '가입하기' })).toBeDisabled()
+
+    // 다시 인증하면 지난 오류 문구를 지운다
+    await userEvent.type(screen.getByLabelText('인증 코드'), '123456')
+    await userEvent.click(screen.getByRole('button', { name: '확인' }))
+    expect(await screen.findByText('인증 완료')).toBeInTheDocument()
+    expect(screen.queryByText(/30분이 지났습니다/)).not.toBeInTheDocument()
+    expect(screen.getByLabelText('이메일')).not.toHaveAttribute('aria-invalid')
+  })
+
+  it('코드 요청·확인 중에는 이메일을 바꿀 수 없다', async () => {
+    let release = () => {}
+    server.use(
+      http.post(
+        url('/api/v1/auth/email-verifications'),
+        () => new Promise<Response>((resolve) => (release = () => resolve(noContent()))),
+      ),
+    )
+    renderLogin()
+    await openSignup()
+    await userEvent.type(screen.getByLabelText('이메일'), 'user@example.com')
+    await userEvent.click(screen.getByRole('button', { name: '인증 코드 받기' }))
+    await waitFor(() => expect(screen.getByLabelText('이메일')).toBeDisabled())
+    release()
+    expect(await screen.findByLabelText('인증 코드')).toBeInTheDocument()
+    expect(screen.getByLabelText('이메일')).toBeEnabled()
   })
 })

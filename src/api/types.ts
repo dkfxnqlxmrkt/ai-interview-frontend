@@ -14,6 +14,15 @@ export type ErrorCode =
   | 'INVALID_TOKEN'
   | 'INVALID_CREDENTIALS'
   | 'INVALID_AUTHORIZATION_CODE'
+  // 가입 이메일 인증 (3-2 문서 1-6)
+  | 'INVALID_VERIFICATION_CODE'
+  | 'VERIFICATION_CODE_EXPIRED'
+  | 'VERIFICATION_ATTEMPTS_EXCEEDED'
+  | 'EMAIL_VERIFICATION_TOO_FREQUENT'
+  | 'EMAIL_NOT_VERIFIED'
+  | 'EMAIL_SEND_FAILED'
+  // Google 계정 연결 확인 (3-2 문서 1-7)
+  | 'INVALID_OAUTH2_LINK_TOKEN'
   | 'FORBIDDEN'
   | 'USER_NOT_FOUND'
   | 'NOT_FOUND'
@@ -23,7 +32,6 @@ export type ErrorCode =
   | 'DUPLICATE_LOGIN_ID'
   | 'DUPLICATE_EMAIL'
   | 'DUPLICATE_PHONE_NUMBER'
-  // backend ErrorCode에는 있으나 contracts.md 1-4 표에는 없는 코드 (OAuth 연결 관련)
   | 'OAUTH2_EMAIL_NOT_VERIFIED'
   | 'UNSUPPORTED_OAUTH2_PROVIDER'
   | 'INVALID_SESSION_STATUS'
@@ -95,6 +103,26 @@ export type RefreshRequest = {
 
 export type OAuthTokenRequest = {
   code: string
+}
+
+/** 가입 인증 코드 발송 (3-2 문서 1-6) → 204 */
+export type EmailVerificationRequest = {
+  email: string
+}
+
+/** 가입 인증 코드 확인 (3-2 문서 1-6) → 204 */
+export type EmailVerificationConfirmRequest = {
+  email: string
+  /** 숫자 6자리 */
+  code: string
+}
+
+/** Google 계정 연결 확인 (3-2 문서 1-7) → 200 TokenResponse */
+export type OAuthLinkRequest = {
+  /** /oauth2/callback?linkToken= 값 (유효 10분) */
+  linkToken: string
+  /** 기존 계정 비밀번호 */
+  password: string
 }
 
 export type UserRole = 'ROLE_USER' | 'ROLE_ADMIN'

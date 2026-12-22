@@ -1,10 +1,34 @@
 // 인증 API (3-2 문서 1장). 토큰 저장은 이 모듈과 client.ts에서만 한다.
 
 import { apiFetch, apiUrl, refreshSession } from '@/api/client'
-import type { LoginRequest, SignupRequest, SignupResponse, TokenResponse } from '@/api/types'
+import type {
+  EmailVerificationConfirmRequest,
+  EmailVerificationRequest,
+  LoginRequest,
+  OAuthLinkRequest,
+  SignupRequest,
+  SignupResponse,
+  TokenResponse,
+} from '@/api/types'
 import { clearTokens, getRefreshToken, setTokens } from '@/auth/token-store'
 
-/** 회원가입. 토큰은 발급되지 않는다 (가입 후 login 필요) */
+/**
+ * 가입 인증 코드(6자리)를 메일로 보낸다 (204, 3-2 문서 1-6). 다시 요청하면 이전 코드는 쓸 수 없다.
+ * 실패: INVALID_INPUT(400), DUPLICATE_EMAIL(409), EMAIL_VERIFICATION_TOO_FREQUENT(429, 60초), EMAIL_SEND_FAILED(503)
+ */
+export function requestEmailVerification(request: EmailVerificationRequest): Promise<void> {
+  return apiFetch<void>('/api/v1/auth/email-verifications', { method: 'POST', body: request, auth: false })
+}
+
+/**
+ * 가입 인증 코드 확인 (204). 성공하면 30분 안에 같은 이메일로 가입할 수 있다.
+ * 실패: INVALID_INPUT·INVALID_VERIFICATION_CODE·VERIFICATION_CODE_EXPIRED(400), VERIFICATION_ATTEMPTS_EXCEEDED(429)
+ */
+export function confirmEmailVerification(request: EmailVerificationConfirmRequest): Promise<void> {
+  return apiFetch<void>('/api/v1/auth/email-verifications/confirm', { method: 'POST', body: request, auth: false })
+}
+
+/** 회원가입. 이메일 인증을 먼저 마쳐야 한다(아니면 400 EMAIL_NOT_VERIFIED). 토큰은 발급되지 않는다 (가입 후 login 필요) */
 export function signup(request: SignupRequest): Promise<SignupResponse> {
   return apiFetch<SignupResponse>('/api/v1/auth/signup', { method: 'POST', body: request, auth: false })
 }
@@ -29,6 +53,20 @@ export async function exchangeOAuthCode(code: string): Promise<TokenResponse> {
   const tokens = await apiFetch<TokenResponse>('/api/v1/auth/oauth2/token', {
     method: 'POST',
     body: { code },
+    auth: false,
+  })
+  setTokens(tokens)
+  return tokens
+}
+
+/**
+ * Google 계정 연결 확인 (3-2 문서 1-7). 기존 계정 비밀번호가 맞으면 연결하고 토큰을 저장한다.
+ * 실패: INVALID_OAUTH2_LINK_TOKEN·INVALID_CREDENTIALS(401), ACCOUNT_LOCKED(423), DUPLICATE_EMAIL(409)
+ */
+export async function linkOAuthAccount(request: OAuthLinkRequest): Promise<TokenResponse> {
+  const tokens = await apiFetch<TokenResponse>('/api/v1/auth/oauth2/link', {
+    method: 'POST',
+    body: request,
     auth: false,
   })
   setTokens(tokens)

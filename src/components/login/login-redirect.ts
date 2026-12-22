@@ -1,4 +1,4 @@
-// 로그인 성공 후 이동할 경로와 OAuth 실패 안내 문구를 정한다.
+// 로그인 성공 후 이동할 경로와 로그인 실패 안내 문구를 정한다.
 // (토큰은 다루지 않는다. 경로 문자열만 sessionStorage에 잠시 보관한다)
 
 import { clientErrorMessage } from '@/api/errors'
@@ -55,11 +55,19 @@ export function consumePostLoginRedirect(): string {
   return DEFAULT_AFTER_LOGIN
 }
 
+/** 일반 로그인·Google 연결 확인이 같이 쓰는 잠금 안내 (실패 횟수를 함께 센다, 3-2 문서 1-4) */
+export const ACCOUNT_LOCKED_MESSAGE =
+  '로그인에 5회 연속 실패해 계정이 30분 동안 잠겼습니다. 30분 후 다시 시도하거나 Google로 로그인해 주세요.'
+
 /** 로그인 화면 `?error=` 코드(OAuth 실패)를 안내 문구로 바꾼다 */
 export function oauthErrorMessage(code: string): string {
   switch (code) {
     case 'OAUTH2_EMAIL_NOT_VERIFIED':
-      return 'Google 계정 이메일 인증이 필요합니다. 이메일 인증을 마친 뒤 다시 시도해 주세요.'
+      return 'Google에서 이메일 인증을 확인하지 않은 계정은 가입하거나 연결할 수 없습니다. Google 계정의 이메일 인증을 마친 뒤 다시 시도해 주세요.'
+    case 'DUPLICATE_EMAIL':
+      return '이 이메일로 가입한 계정에 이미 다른 Google 계정이 연결되어 있습니다. 아이디와 비밀번호로 로그인해 주세요.'
+    case 'INVALID_OAUTH2_LINK_TOKEN':
+      return 'Google 계정 연결 시간이 지났습니다. Google로 다시 로그인해 주세요.'
     case 'INVALID_AUTHORIZATION_CODE':
       return '로그인 시간이 지났습니다. 다시 시도해 주세요.'
     case 'NETWORK_ERROR':

@@ -66,11 +66,17 @@ const SESSIONS = '/api/v1/interviews/sessions'
 
 type Route = { method: string; path: RegExp; status: number; schema: string | null }
 
-/** schema null: 본문이 없는 응답 (답변 제출 202, 로그아웃 204) */
+/** schema null: 본문이 없는 응답 (답변 제출 202, 로그아웃·이메일 인증 204) */
 const ROUTES: Route[] = [
-  { method: 'POST', path: /^\/api\/v1\/auth\/(login|refresh|oauth2\/token)$/, status: 200, schema: 'auth/token' },
+  {
+    method: 'POST',
+    path: /^\/api\/v1\/auth\/(login|refresh|oauth2\/token|oauth2\/link)$/,
+    status: 200,
+    schema: 'auth/token',
+  },
   { method: 'POST', path: /^\/api\/v1\/auth\/signup$/, status: 201, schema: 'auth/signup' },
   { method: 'POST', path: /^\/api\/v1\/auth\/logout$/, status: 204, schema: null },
+  { method: 'POST', path: /^\/api\/v1\/auth\/email-verifications(\/confirm)?$/, status: 204, schema: null },
   { method: 'GET', path: /^\/api\/v1\/users\/me$/, status: 200, schema: 'users/me' },
   { method: 'PATCH', path: /^\/api\/v1\/users\/me$/, status: 200, schema: 'users/me' },
   { method: 'POST', path: new RegExp(`^${SESSIONS}$`), status: 201, schema: 'interviews/create-session' },

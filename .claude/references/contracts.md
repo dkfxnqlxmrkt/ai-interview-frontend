@@ -9,7 +9,10 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 | 3-2 REST·SSE API | 38830092 | [3-2. REST·SSE API 명세](https://dkfxnqlxmrkt.atlassian.net/wiki/spaces/AIS/pages/38830092/3-2.+REST+SSE+API) |
 | 5-1 화면 설계서 | 39976964 | [5-1. 화면 구조 및 프로토타입 설계서 (UI/UX)](https://dkfxnqlxmrkt.atlassian.net/wiki/spaces/AIS/pages/39976964/5-1.+UI+UX) |
 
-마지막 동기화: 2026-12-21 (1-1 v6, 2-3 v1, 3-2 v19, 5-1 v8)
+마지막 동기화: 2026-12-22 (1-1 v6, 2-3 v1, 3-2 v22, 5-1 v9)
+
+- 3-2 v22 메시지: "AIS-84: 가입 이메일 인증과 Google 계정 연결 비밀번호 확인 추가"
+- 5-1 v9 메시지: "AIS-84: 회원가입 이메일 인증 코드, Google 계정 연결 비밀번호 확인 화면 추가"
 
 - 3-2 v19 메시지: "AIS-82: 이어하기(maxQuestions·answerRemainingSec), 24시간 경과 상태 ABANDONED 추가"
 - 5-1 v8 메시지: "AIS-82: 중단된 면접 이어하기, 서버 기준 답변 시간, 중단됨 표시 추가"
@@ -98,23 +101,31 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 | HTTP | code | 상황 | 프론트 처리 |
 | --- | --- | --- | --- |
 | 400 | `INVALID_INPUT` | 입력값 검증 실패 | `fieldErrors`를 필드 옆에 표시 |
+| 400 | `INVALID_VERIFICATION_CODE` | 가입 인증 코드 틀림 (2-4) | 코드 입력란 아래 안내 |
+| 400 | `VERIFICATION_CODE_EXPIRED` | 코드 10분 지남·요청한 적 없음 | 코드 다시 받기 안내 |
+| 400 | `EMAIL_NOT_VERIFIED` | 가입 시 인증 안 됨·인증 후 30분 지남 | 다시 인증 |
 | 401 | `UNAUTHORIZED` | 토큰 없음 | 로그인으로 |
 | 401 | `INVALID_TOKEN` | 만료·위조·폐기 | refresh 후 재시도, 실패 시 로그인으로 |
 | 401 | `INVALID_CREDENTIALS` | 아이디·비밀번호 불일치 | 로그인 폼 에러 |
 | 401 | `INVALID_AUTHORIZATION_CODE` | OAuth 일회용 코드 만료·재사용 | Google 로그인 다시 시작 안내 |
+| 401 | `INVALID_OAUTH2_LINK_TOKEN` | Google 연결 대기 토큰 없음·만료(10분)·사용됨 (2-5) | Google 로그인 다시 시작 안내 |
 | 403 | `FORBIDDEN` | 권한 없음 | |
 | 404 | `USER_NOT_FOUND`, `NOT_FOUND` | | |
 | 404 | `SESSION_NOT_FOUND` | 세션 없음 또는 **다른 사용자 세션** | "면접을 찾을 수 없음" |
 | 404 | `QA_LOG_NOT_FOUND` | `qaLogId`가 그 세션 문항이 아님 | |
 | 405 | `METHOD_NOT_ALLOWED` | | |
-| 409 | `DUPLICATE_LOGIN_ID`, `DUPLICATE_EMAIL`, `DUPLICATE_PHONE_NUMBER` | 회원가입·프로필 중복 | 필드 에러로 표시 |
+| 409 | `DUPLICATE_LOGIN_ID`, `DUPLICATE_EMAIL`, `DUPLICATE_PHONE_NUMBER` | 회원가입·프로필 중복. 코드 요청의 `DUPLICATE_EMAIL`은 이미 가입된 이메일, Google 연결의 `DUPLICATE_EMAIL`은 그 사이 다른 Google 계정이 연결됨 | 필드 에러로 표시 (코드 요청은 로그인 탭 안내) |
+| 409 | `OAUTH2_EMAIL_NOT_VERIFIED` | Google이 이메일 인증을 확인하지 않아 가입·연결 불가 (`?error=`로 옴) | 로그인 화면 안내 |
 | 409 | `INVALID_SESSION_STATUS` | 현재 세션 상태에서 불가 (진행 중 아닌 세션에 답변·다음 질문, `COMPLETED`·`NO_ANSWER`·`ABANDONED` 세션 종료) | 세션 상태 재조회 후 안내 |
 | 409 | `ANSWER_ALREADY_SUBMITTED` | 이미 답변한 문항 | 중복 제출로 보고 다음 단계로 진행 |
 | 409 | `PREVIOUS_ANSWER_REQUIRED` | 마지막 문항 미답변 상태로 다음 질문 요청 | |
 | 409 | `QUESTION_LIMIT_REACHED` | `maxQuestions` 도달 | 종료(`finish`)로 |
 | 409 | `REPORT_NOT_READY` | 리포트 미생성 (`IN_PROGRESS`/`ANALYZING`/`FAILED`) 또는 리포트를 만들지 않는 세션 (`NO_ANSWER`/`ABANDONED`) | 분석 대기·실패·답변 없음·중단됨 화면 |
-| 423 | `ACCOUNT_LOCKED` | 일반 로그인 5회 연속 실패로 잠김 (30분 후 자동 해제) | 잠금 안내 |
+| 423 | `ACCOUNT_LOCKED` | 일반 로그인 5회 연속 실패로 잠김 (30분 후 자동 해제). Google 연결 비밀번호 확인과 실패 횟수를 같이 센다 | 잠금 안내 |
+| 429 | `EMAIL_VERIFICATION_TOO_FREQUENT` | 같은 이메일에 60초 안 코드 재요청 | 받은 코드 입력·1분 뒤 재요청 안내 |
+| 429 | `VERIFICATION_ATTEMPTS_EXCEEDED` | 코드 하나에 5번째 실패부터 | 코드 다시 받기 안내 |
 | 500 | `INTERNAL_ERROR` | | 재시도 안내 |
+| 503 | `EMAIL_SEND_FAILED` | 인증 메일 발송 실패 (저장도 취소되어 바로 다시 요청 가능) | 잠시 후 다시 시도 안내 |
 | 503 | `AI_WORKER_UNAVAILABLE` | AI Worker 연결 실패·오류 (세션 생성·다음 질문) | 재시도 안내 (자동 무한 재시도 금지) |
 | 504 | `AI_WORKER_TIMEOUT` | AI Worker 응답 시간 초과 (15초) | 재시도 안내 (자동 무한 재시도 금지) |
 
@@ -131,12 +142,15 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 
 | Method & Endpoint | 권한 | 요청 | 응답 |
 | --- | --- | --- | --- |
-| `POST /api/v1/auth/signup` | Public | `{loginId, password, name, email}` | `201` `{userId}` |
+| `POST /api/v1/auth/email-verifications` | Public | `{email}` | `204` 6자리 코드 메일 발송 (2-4) |
+| `POST /api/v1/auth/email-verifications/confirm` | Public | `{email, code}` | `204` 인증 완료 (2-4) |
+| `POST /api/v1/auth/signup` | Public | `{loginId, password, name, email}` | `201` `{userId}`. 같은 `email`로 인증 후 30분 안이어야 함 |
 | `POST /api/v1/auth/login` | Public | `{loginId, password}` | `200` 토큰 응답 (1-2). 5회 연속 실패 시 `423 ACCOUNT_LOCKED` |
 | `POST /api/v1/auth/refresh` | Public | `{refreshToken}` | `200` 토큰 응답 (Rotation) |
 | `POST /api/v1/auth/logout` | Public | `{refreshToken}` | `204` (이미 폐기·없는 토큰도 `204`) |
 | `GET /oauth2/authorization/google` | Public | 브라우저 이동 (XHR 아님) | 프론트 `/oauth2/callback?code=...` 리다이렉트 |
 | `POST /api/v1/auth/oauth2/token` | Public | `{code}` | `200` 토큰 응답. 코드 1회용 |
+| `POST /api/v1/auth/oauth2/link` | Public | `{linkToken, password}` | `200` 토큰 응답 (2-5) |
 | `GET /api/v1/users/me` | `ROLE_USER` | | `200` 프로필 (2-2) |
 | `PATCH /api/v1/users/me` | `ROLE_USER` | `{name?, phoneNumber?, birthDate?, gender?}` JSON Merge Patch (생략 = 변경 없음, `null` = 삭제) | `200` 프로필 (2-2) |
 
@@ -150,7 +164,8 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 4. 프론트 `/oauth2/callback`에서 `POST /api/v1/auth/oauth2/token {code}` → 토큰 저장 → `/setup`(또는 원래 가려던 화면)
    - 코드는 사용 즉시 삭제 → 같은 코드로 다시 요청하면 `401 INVALID_AUTHORIZATION_CODE`. React StrictMode 개발 모드의 effect 이중 실행으로 **두 번 교환하지 않도록** 막는다.
    - 교환 후 URL에서 `code`를 지운다 (`replace` 이동).
-- 실패 시: `{OAUTH2_REDIRECT_URI}?error={에러 코드}` (`OAUTH2_LOGIN_FAILED`, `OAUTH2_EMAIL_NOT_VERIFIED` 등) → 로그인 화면에 에러 안내
+- 비밀번호 확인이 필요한 연결이면 `?code=` 대신 `?linkToken={연결 대기 토큰}` (2-5)
+- 실패 시: `{OAUTH2_REDIRECT_URI}?error={에러 코드}` (`OAUTH2_LOGIN_FAILED`, `OAUTH2_EMAIL_NOT_VERIFIED`(신규 가입에도 적용), `DUPLICATE_EMAIL` 등) → 로그인 화면에 에러 안내
 
 ### 2-2. 내 프로필 응답 (3-2 문서 1-5)
 
@@ -178,7 +193,28 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 
 - 일반 로그인만 해당. 5번째 실패 응답부터 `423 ACCOUNT_LOCKED`, 잠긴 동안은 비밀번호가 맞아도 `423`
 - 30분 후 자동 해제(다음 로그인 시도 때 판단) 또는 관리자 해제
-- Google 로그인과 refresh는 잠금 영향 없음
+- Google 로그인과 refresh는 잠금 영향 없음. Google 연결 비밀번호 확인(2-5)은 실패 횟수를 같이 센다
+
+### 2-4. 가입 이메일 인증 (3-2 문서 1-6, AIS-84)
+
+1. `POST /auth/email-verifications {email}` → `204`. 다시 요청하면 새 코드로 바뀌고 이전 코드·실패 횟수·인증 완료가 사라진다. 이미 가입된 이메일이면 `409 DUPLICATE_EMAIL`
+2. `POST /auth/email-verifications/confirm {email, code}` → `204`
+3. `POST /auth/signup` 같은 `email`. 검사 순서 `DUPLICATE_LOGIN_ID` → `DUPLICATE_EMAIL` → `EMAIL_NOT_VERIFIED`
+
+| 항목 | 값 |
+| --- | --- |
+| 코드 | 숫자 6자리 `^[0-9]{6}$` (아니면 `400 INVALID_INPUT`) |
+| 유효 시간 | 발송 후 10분 → `400 VERIFICATION_CODE_EXPIRED` |
+| 입력 실패 | 틀리면 `400 INVALID_VERIFICATION_CODE`, 5번째 실패부터 `429 VERIFICATION_ATTEMPTS_EXCEEDED`(새 코드 필요) |
+| 재발송 간격 | 같은 이메일 60초 → `429 EMAIL_VERIFICATION_TOO_FREQUENT` |
+| 가입 유효 시간 | 인증 후 30분 → `400 EMAIL_NOT_VERIFIED` |
+| 발송 실패 | `503 EMAIL_SEND_FAILED`, 바로 다시 요청 가능 |
+
+### 2-5. Google 계정 연결 확인 (3-2 문서 1-7, AIS-84)
+
+- 같은 Google 계정이 연결된 사용자가 없고 같은 이메일의 사용자가 있을 때: Gmail·회사용(`hd`) 계정은 바로 연결(`?code=`), 그 밖은 `?linkToken=`(256비트 Base64URL, 유효 10분, 쿼리에 이메일·아이디 없음)
+- 프론트는 비밀번호 확인 화면에서 `POST /auth/oauth2/link {linkToken, password}` → `200` 토큰 응답. 연결한 뒤에는 다시 묻지 않음
+- `401 INVALID_OAUTH2_LINK_TOKEN`(Google 로그인 다시), `401 INVALID_CREDENTIALS`(토큰은 남아 재입력 가능), `423 ACCOUNT_LOCKED`, `409 DUPLICATE_EMAIL`(그 사이 다른 Google 계정이 연결됨)
 
 ---
 
@@ -420,8 +456,8 @@ IN_PROGRESS ──시작 후 24시간 경과──▶ ABANDONED (최종)
 
 | 경로 | 화면 | 사용 API |
 | --- | --- | --- |
-| `/login` | 로그인 / 회원가입 | `GET /oauth2/authorization/google`, `POST /auth/login`, `/signup`, `/refresh` |
-| `/oauth2/callback` | (화면 없음) OAuth 코드 교환 | `POST /auth/oauth2/token` (3-2 문서 1-2. 5-1 IA 표에는 없음) |
+| `/login` | 로그인 / 회원가입 | `GET /oauth2/authorization/google`, `POST /auth/login`, `/signup`, `/refresh`, `/email-verifications`, `/email-verifications/confirm` |
+| `/oauth2/callback` | OAuth 코드 교환(화면 없음), `?linkToken=`이면 Google 계정 연결 비밀번호 확인 | `POST /auth/oauth2/token`, `POST /auth/oauth2/link` (3-2 문서 1-2·1-7) |
 | `/setup` | 면접 설정·장비 점검 | `POST /interviews/sessions` |
 | `/interview/:sessionId` | 실시간 모의 면접 | `GET .../sessions/{id}`, `.../answers`, `.../questions/next`, `.../finish` |
 | `/report/:sessionId` | 분석 대기·코칭 리포트 | `GET .../sessions/{id}`, `GET .../report`, SSE |
@@ -435,6 +471,8 @@ IN_PROGRESS ──시작 후 24시간 경과──▶ ABANDONED (최종)
 - **Google로 계속하기** 메인 CTA, 아래 일반 로그인(아이디·비밀번호)·회원가입 탭
 - 로그인 성공 시 토큰 저장, 만료 시 refresh 자동 갱신
 - 예외: `INVALID_CREDENTIALS`, `ACCOUNT_LOCKED`(423), 회원가입 `INVALID_INPUT` `fieldErrors`·`DUPLICATE_*`, OAuth `?error=` 리다이렉트, `INVALID_AUTHORIZATION_CODE`
+- 회원가입 이메일 인증(AIS-84): **인증 코드 받기** → 코드 입력란·남은 유효 시간(10분) → **확인**. 인증을 마쳐야 **가입하기**가 켜지고, 인증 후 이메일을 바꾸면 다시 인증. 재발송은 60초 동안 끄고 남은 초 표시. 틀린 코드는 입력란 아래, 만료·5회 실패는 다시 받기, `DUPLICATE_EMAIL`은 로그인 탭 안내, `EMAIL_SEND_FAILED`는 잠시 후 재시도, `EMAIL_NOT_VERIFIED`는 다시 인증
+- Google 계정 연결(AIS-84, `/oauth2/callback?linkToken=`): "이미 이 이메일로 가입한 계정이 있습니다. 기존 계정의 비밀번호를 입력하면 Google 계정을 연결합니다" → 성공하면 로그인. `INVALID_CREDENTIALS`는 같은 화면 재입력, `ACCOUNT_LOCKED` 잠금 안내, `INVALID_OAUTH2_LINK_TOKEN`은 Google 로그인 다시. 취소하면 로그인 화면
 
 ### `/setup` (5-1 문서 3-2)
 - 입력: 희망 직무 `occupation`(직군 코드 7개), 경력 `experience` 토글(`NEW` 신입 / `EXPERIENCED` 경력)
