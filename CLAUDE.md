@@ -50,7 +50,7 @@ npm run build          # 프로덕션 빌드 (tsc -b && vite build → dist/)
 
 - `.github/workflows/ci.yml`이 `develop` 대상 PR과 `develop` push마다 위 명령을 돌린다: Node 22, `npm ci` → `lint` → `format:check` → `typecheck` → `test` → `build`. E2E는 돌리지 않는다.
 - 체크 이름(브랜치 보호 required status check)은 **`test`** 다. `develop` 브랜치 보호에 필수로 걸려 있어 실패하면 병합할 수 없다. job 이름을 바꾸면 브랜치 보호의 체크 이름도 함께 바꾼다.
-- `develop` push에서는 `test` 통과 뒤 `image` job이 `ghcr.io/dkfxnqlxmrkt/ai-interview-frontend`에 `develop-<실행 번호 6자리>-<git sha>`·`develop-<git sha>`·`develop` 태그로 이미지를 올린다(PR에서는 돌지 않는다). 그보다 먼저 같은 태그로 E2E 이미지 `ai-interview-frontend-e2e`를 올린다. 로컬 k3d의 ArgoCD Image Updater가 `develop` 태그를 추적해 배포한다.
+- `develop` push에서는 `test` 통과 뒤 `image` job이 `ghcr.io/dkfxnqlxmrkt/ai-interview-frontend`에 `develop-<실행 번호 6자리>-<git sha>`·`develop-<git sha>`·`develop` 태그로 이미지를 올린다(PR에서는 돌지 않는다). 그보다 먼저 같은 태그로 E2E 이미지 `ai-interview-frontend-e2e`를 올린다. 로컬 k3d의 ArgoCD Image Updater가 앱의 번호 태그 중 사전순으로 가장 뒤의 것을 골라 배포하고, E2E Job은 그 태그를 그대로 쓴다.
 - 필수 체크 job에는 `paths` 필터를 걸지 않는다(문서만 바뀐 PR에서 체크가 안 돌면 병합이 막힌다).
 - 병합 전 `gh pr checks`로 통과를 확인한다. CI에서만 실패하면 로그(`gh run view <id> --log-failed`)로 원인을 찾아 고친다.
 
