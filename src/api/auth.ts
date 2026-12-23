@@ -13,7 +13,7 @@ import type {
   SignupResponse,
   TokenResponse,
 } from '@/api/types'
-import { clearTokens, setLogoutPending, setTokens } from '@/auth/token-store'
+import { announceLogin, clearTokens, setLogoutPending, setTokens } from '@/auth/token-store'
 
 /**
  * 가입 인증 코드(6자리)를 메일로 보낸다 (204, 3-2 문서 1-6). 다시 요청하면 이전 코드는 쓸 수 없다.
@@ -84,6 +84,7 @@ function issueTokens(path: string, body: unknown): Promise<TokenResponse> {
   return withAuthLock(async () => {
     const tokens = await apiFetch<TokenResponse>(path, { method: 'POST', body, auth: false })
     setTokens(tokens)
+    announceLogin()
     return tokens
   })
 }

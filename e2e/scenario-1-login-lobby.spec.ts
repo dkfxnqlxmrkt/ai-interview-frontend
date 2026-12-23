@@ -1,7 +1,7 @@
 // 시나리오 1: 일반 로그인(화면 폼) → 대기실 카메라·마이크 점검 → 직군·경력 선택 → 세션 생성 → 면접 화면 첫 질문
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { REFRESH_COOKIE_NAME, type TestAccount } from './support/api'
+import { newTestAccount, REFRESH_COOKIE_NAME, signup, type TestAccount } from './support/api'
 import { expectCameraPlaying, expectQuestionShown, progressLabel, startInterview } from './support/interview'
 import { trackSummary } from './support/media-tracker'
 
@@ -145,5 +145,31 @@ test.describe('로그인 상태 유지 (AIS-86)', () => {
     await page.waitForURL('**/login')
     await other.waitForURL('**/login')
     expect((await page.context().cookies()).some((c) => c.name === REFRESH_COOKIE_NAME)).toBe(false)
+  })
+
+  test('한 탭에서 로그인하면 로그인 화면의 다른 탭도 로그인되고, 다른 계정으로 바꾸면 모든 탭이 그 계정이 된다', async ({
+    page,
+    account,
+    request,
+  }) => {
+    const other = { ...newTestAccount(), name: 'E2E 다른 계정' }
+    await signup(request, other)
+    const tabB = await page.context().newPage()
+    await page.goto('/login')
+    await tabB.goto('/login')
+
+    // A에서 X로 로그인 → 로그인 화면에 있던 B가 저절로 로그인되어 넘어간다
+    await loginByForm(page, account, false)
+    await tabB.waitForURL((url) => !url.pathname.startsWith('/login'))
+    await expect(tabB.getByRole('button', { name: '사용자 메뉴' })).toContainText(account.name)
+
+    // B에서 로그아웃 후 Y로 로그인 → A 헤더가 Y로 바뀐다
+    await tabB.getByRole('button', { name: '사용자 메뉴' }).click()
+    await tabB.getByRole('menuitem', { name: '로그아웃' }).click()
+    await tabB.waitForURL('**/login')
+    await page.waitForURL('**/login')
+    await loginByForm(tabB, other, false)
+    await page.waitForURL((url) => !url.pathname.startsWith('/login'))
+    await expect(page.getByRole('button', { name: '사용자 메뉴' })).toContainText(other.name)
   })
 })

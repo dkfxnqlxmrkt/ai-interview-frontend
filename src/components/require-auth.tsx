@@ -22,7 +22,7 @@ export function FullPageLoading({ label }: { label: string }) {
  * (사용 중 토큰 갱신이 실패해 status가 unauthenticated로 바뀌어도 여기서 로그인 화면으로 이동한다)
  */
 export function RequireAuth() {
-  const { status } = useAuth()
+  const { status, user } = useAuth()
   const location = useLocation()
 
   if (status === 'loading') {
@@ -31,5 +31,6 @@ export function RequireAuth() {
   if (status === 'unauthenticated') {
     return <Navigate to="/login" replace state={{ from: location }} />
   }
-  return <Outlet />
+  // 다른 탭에서 다른 계정으로 로그인하면 화면을 다시 마운트해 이전 사용자의 화면 상태(폼·목록)를 남기지 않는다 (5-1 3-1)
+  return <Outlet key={user?.userId} />
 }

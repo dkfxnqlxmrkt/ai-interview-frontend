@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as authApi from '@/api/auth'
 import type { SignupRequest, TokenResponse, UpdateUserRequest, UserResponse } from '@/api/types'
 import { getMe, updateMe } from '@/api/users'
 import { AuthContext, type AuthContextValue, type AuthStatus } from '@/auth/auth-context'
 import { SignupLoginFailedError } from '@/auth/signup-error'
-import { isLogoutPending, removeLegacyRefreshToken, subscribeTokens } from '@/auth/token-store'
+import { getTokenGeneration, isLogoutPending, removeLegacyRefreshToken, subscribeTokens } from '@/auth/token-store'
 import { clearAnswerDrafts } from '@/lib/answer-draft'
 
 type AuthState = {
@@ -48,11 +48,32 @@ function exchangeOnce(code: string, rememberMe: boolean): Promise<TokenResponse>
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<AuthState>({ status: 'loading', user: null })
+  const userRef = useRef<UserResponse | null>(null)
+  useEffect(() => {
+    userRef.current = state.user
+  }, [state.user])
 
   // 갱신 실패·로그아웃·다른 탭 로그아웃으로 토큰이 지워지면 로그아웃 상태로 바꾼다.
+  // 다른 탭이 로그인하면 쿠키로 토큰을 다시 받고 사용자를 다시 불러온다(5-1 3-1). 갱신 401이면 cleared로 로그아웃된다.
   useEffect(
     () =>
       subscribeTokens((event) => {
+        if (event.type === 'external-login') {
+          const generation = getTokenGeneration()
+          void authApi
+            .refresh()
+            .then(() => getMe())
+            .then((user) => {
+              // 그 사이 로그아웃했으면 늦은 응답으로 되살리지 않는다
+              if (getTokenGeneration() !== generation) return
+              // 다른 계정이면 이전 사용자가 이 탭에 보관한 답변을 지운다 (SSE는 userId가 바뀌어 다시 구독한다)
+              const previous = userRef.current
+              if (previous !== null && previous.userId !== user.userId) clearAnswerDrafts()
+              setState({ status: 'authenticated', user })
+            })
+            .catch(() => undefined)
+          return
+        }
         if (event.type !== 'cleared') return
         // 로그아웃(다른 탭 포함)하면 이 탭에 보관한 면접 답변도 지운다. 만료는 다시 로그인해 이어할 수 있어 남긴다
         if (event.reason !== 'expired') clearAnswerDrafts()

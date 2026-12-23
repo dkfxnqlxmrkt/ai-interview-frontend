@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   clearTokens,
+  announceLogin,
   getAccessToken,
   LEGACY_REFRESH_TOKEN_KEY,
+  LOGIN_SIGNAL_KEY,
   LOGOUT_SIGNAL_KEY,
   removeLegacyRefreshToken,
   setTokens,
@@ -70,6 +72,38 @@ describe('token-store (Refresh Token은 HttpOnly 쿠키)', () => {
     } finally {
       otherTab.close()
     }
+  })
+
+  it('로그인 성공을 다른 탭에 알리고, 받은 탭은 Access Token을 버리고 external-login으로 알린다', async () => {
+    const otherTab = new BroadcastChannel(CHANNEL)
+    try {
+      const received = nextMessage(otherTab)
+      announceLogin()
+      expect(await received).toEqual({ type: 'login' })
+
+      setTokens(tokenResponse(1))
+      const listener = vi.fn()
+      unsubscribe = subscribeTokens(listener)
+      otherTab.postMessage({ type: 'login' })
+      await vi.waitFor(() => expect(listener).toHaveBeenCalledWith({ type: 'external-login' }))
+      expect(getAccessToken()).toBeNull()
+      expect(listener).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'cleared' }))
+    } finally {
+      otherTab.close()
+    }
+  })
+
+  it('BroadcastChannel이 없으면 로그인 성공도 localStorage 신호 키로 알리고 받는다', () => {
+    vi.stubGlobal('BroadcastChannel', undefined)
+    announceLogin()
+    expect(window.localStorage.getItem(LOGIN_SIGNAL_KEY)).not.toBeNull()
+
+    setTokens(tokenResponse(1))
+    const listener = vi.fn()
+    unsubscribe = subscribeTokens(listener)
+    window.dispatchEvent(new StorageEvent('storage', { key: LOGIN_SIGNAL_KEY, newValue: '1' }))
+    expect(listener).toHaveBeenCalledWith({ type: 'external-login' })
+    expect(getAccessToken()).toBeNull()
   })
 
   it('BroadcastChannel이 없으면 localStorage 신호 키로 알리고 받는다', () => {
