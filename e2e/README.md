@@ -70,8 +70,8 @@ AI Worker의 LLM 설정에 따라 E2E를 나눈다(AIS-59). 로컬 CPU Ollama는
 ## 명령
 
 ```bash
-npm run test:e2e           # 기본 fake 모드: 시나리오 1·2·4·5·6·7·8·9 (가짜 카메라·마이크·STT). 실제 STT 제외
-npm run test:e2e:outage    # outage 모드: 시나리오 1·3·5·8·9와 시나리오 4의 태그 없는 테스트
+npm run test:e2e           # 기본 fake 모드: 시나리오 1·2·4·5·6·7·8·9·10 (가짜 카메라·마이크·STT). 실제 STT 제외
+npm run test:e2e:outage    # outage 모드: 시나리오 1·3·5·8·9·10과 시나리오 4의 태그 없는 테스트
 npm run test:e2e:real      # real 모드(로컬 Ollama, 수동): 시나리오 1
 npm run test:e2e:real-stt  # 실제 Web Speech API 인식 (네트워크·Google 음성 서비스 필요). E2E_LLM_MODE 기본 fake
 npx playwright show-report # 마지막 실행 HTML 리포트 (playwright-report/)
@@ -99,6 +99,7 @@ fake·outage 모드는 질문이 고정 문장이거나 지식 베이스 본질�
 | `scenario-6-voice-only.spec.ts` | (`@fake`) 일반 사용자: 텍스트 입력 없음, 음성 인식 막힘 → 시간은 계속 흐름 → 다시 연결 → 인식 내용 유지 / 카메라 끊김 → 다시 연결 → 미리보기 복구, 음성 인식 유지 / 미지원 브라우저의 대기실 차단 / 관리자(`/users/me` 응답의 `role`만 `ROLE_ADMIN`으로 바꿈): 미지원 브라우저에서 시작해 텍스트로 답변 제출 |
 | `scenario-8-signup-email.spec.ts` | (모든 모드, AIS-84) 화면 회원가입: 인증 코드 받기 → 재발송 60초 표시 → 틀린 코드 안내 → Mailpit 코드로 확인 → 가입 → `/setup` / 이미 가입된 이메일은 로그인 탭 안내 / `/oauth2/callback?linkToken=`: 없는 토큰은 실제 backend `401 INVALID_OAUTH2_LINK_TOKEN` → 로그인 화면 안내, 연결 성공은 `oauth2/link` 응답만 이 계정의 실제 토큰으로 바꿔 `/setup`까지 (Google 실제 로그인은 사람 확인) |
 | `scenario-9-account-recovery.spec.ts` | (모든 모드, AIS-85) 아이디 찾기: 코드 받기(가입 여부를 단정하지 않는 안내) → Mailpit 코드(제목 `[AI 면접] 아이디 찾기 인증 코드`) → 아이디 표시 → 로그인 탭에 채움 / 비밀번호 찾기: 아이디·이메일 → 코드(`[AI 면접] 비밀번호 재설정 인증 코드`) → 새 비밀번호 → 이전 비밀번호 API 로그인 `401` → 새 비밀번호로 화면 로그인 → `/setup` / 마이페이지 비밀번호 변경 → 로그인 화면·안내 → 다른 기기 Refresh Token 폐기 확인 → 새 비밀번호로 다시 로그인 → `/history` |
+| `scenario-10-withdrawal.spec.ts` | (모든 모드, AIS-87) 마이페이지 회원 탈퇴: 틀린 비밀번호 안내 → 탈퇴 → 로그인 화면·안내, 다른 탭도 로그아웃 → 같은 계정 API 로그인 `401` → 같은 아이디·이메일로 재가입 |
 | `scenario-7-resume.spec.ts` | (`@fake`) Q2에서 탭을 닫음 → 새 탭 이력의 `진행 중` 행(24시간 안내) → 이어하기 → 나가 있던 만큼 줄어든 남은 시간 → 끝까지 답변 → 리포트 `COMPLETED` / 발화 뒤 새로고침 → 인식한 답변과 남은 시간 유지 → 이어 말해 제출한 `answerText`에 새로고침 전 내용 포함 |
 | `real-stt/` | 실제 음성 인식 (아래) |
 

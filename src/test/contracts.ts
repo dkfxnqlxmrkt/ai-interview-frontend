@@ -90,6 +90,7 @@ const ROUTES: Route[] = [
     schema: 'auth/login-id-recovery',
   },
   { method: 'PUT', path: /^\/api\/v1\/users\/me\/password$/, status: 204, schema: null },
+  { method: 'POST', path: /^\/api\/v1\/users\/me\/withdrawal$/, status: 204, schema: null },
   { method: 'GET', path: /^\/api\/v1\/users\/me$/, status: 200, schema: 'users/me' },
   { method: 'PATCH', path: /^\/api\/v1\/users\/me$/, status: 200, schema: 'users/me' },
   { method: 'POST', path: new RegExp(`^${SESSIONS}$`), status: 201, schema: 'interviews/create-session' },

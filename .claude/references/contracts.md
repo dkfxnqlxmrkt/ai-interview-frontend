@@ -9,8 +9,10 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 | 3-2 REST·SSE API | 38830092 | [3-2. REST·SSE API 명세](https://dkfxnqlxmrkt.atlassian.net/wiki/spaces/AIS/pages/38830092/3-2.+REST+SSE+API) |
 | 5-1 화면 설계서 | 39976964 | [5-1. 화면 구조 및 프로토타입 설계서 (UI/UX)](https://dkfxnqlxmrkt.atlassian.net/wiki/spaces/AIS/pages/39976964/5-1.+UI+UX) |
 
-마지막 동기화: 2026-12-22 (1-1 v6, 2-3 v1, 3-2 v24, 5-1 v10). AIS-86 부분만 3-2 v27 1장·5-1 v11 3-1 기준(나머지 절은 v24·v10 그대로)
+마지막 동기화: 2026-12-22 (1-1 v6, 2-3 v1, 3-2 v24, 5-1 v10). AIS-86 부분만 3-2 v27 1장·5-1 v11 3-1 기준(나머지 절은 v24·v10 그대로). AIS-87 부분만 3-2 v29 1-9·5-1 v14 3-5 기준
 
+- 3-2 v29 메시지: "AIS-87: 회원 탈퇴 API (1-9)"
+- 5-1 v14 메시지: "AIS-87: 마이페이지 회원 탈퇴 메뉴·확인창"
 - 3-2 v27 메시지: "AIS-86: Refresh Token을 HttpOnly 쿠키로, 화면 주소 /api 라우팅, 재사용 유예"
 
 - 3-2 v24 메시지: "AIS-85: 아이디 찾기, 비밀번호 재설정·변경 API (1-8 신설, 1-3·1-5·1-6 수정)"
@@ -113,7 +115,8 @@ Set-Cookie: ais_refresh_token=...; Path=/api/v1/auth; HttpOnly; SameSite=Strict;
 | 400 | `INVALID_VERIFICATION_CODE` | 가입 인증 코드 틀림 (2-4) | 코드 입력란 아래 안내 |
 | 400 | `VERIFICATION_CODE_EXPIRED` | 코드 10분 지남·요청한 적 없음 | 코드 다시 받기 안내 |
 | 400 | `EMAIL_NOT_VERIFIED` | 가입 시 인증 안 됨·인증 후 30분 지남 | 다시 인증 |
-| 400 | `INVALID_CURRENT_PASSWORD` | 비밀번호 변경의 현재 비밀번호 틀림 (2-6). 로그인 실패 횟수와 같이 셈. 401이 아니라 토큰 갱신을 타지 않는다 | 현재 비밀번호 입력란 아래 |
+| 400 | `EMAIL_MISMATCH` | 탈퇴 확인 이메일이 자기 이메일과 다름 (2-7) | 이메일 입력란 아래 |
+| 400 | `INVALID_CURRENT_PASSWORD` | 비밀번호 변경·탈퇴의 현재 비밀번호 틀림 (2-6, 2-7). 로그인 실패 횟수와 같이 셈. 401이 아니라 토큰 갱신을 타지 않는다 | 현재 비밀번호 입력란 아래 |
 | 401 | `UNAUTHORIZED` | 토큰 없음 | 로그인으로 |
 | 401 | `INVALID_TOKEN` | 만료·위조·폐기 | refresh 후 재시도, 실패 시 로그인으로 |
 | 401 | `INVALID_CREDENTIALS` | 아이디·비밀번호 불일치 | 로그인 폼 에러 |
@@ -244,6 +247,13 @@ Set-Cookie: ais_refresh_token=...; Path=/api/v1/auth; HttpOnly; SameSite=Strict;
 - 재설정 `complete`는 확인한 코드를 다시 보낸다. 확인 안 했거나 확인 후 30분 지나면 `400 VERIFICATION_CODE_EXPIRED`. `newPassword` 8~64자(위반 `400 INVALID_INPUT`). 성공하면 모든 Refresh Token 폐기, 로그인 잠금 해제
 - 비밀번호 변경: `400 INVALID_CURRENT_PASSWORD`, `423 ACCOUNT_LOCKED`(5회), `409 PASSWORD_NOT_SET`. 성공하면 현재 기기 포함 모든 Refresh Token 폐기 → 저장 토큰을 지우고 로그인 화면으로. Access Token은 만료까지 유효
 - 메일 제목(E2E): `[AI 면접] 아이디 찾기 인증 코드`, `[AI 면접] 비밀번호 재설정 인증 코드`, 가입은 `[AI 면접] 가입 인증 코드`
+
+### 2-7. 회원 탈퇴 (3-2 문서 1-9, AIS-87)
+
+- `POST /api/v1/users/me/withdrawal`(`ROLE_USER`) → `204` 본문 없음, Refresh Token 쿠키 삭제. 유예 없이 계정·면접·답변·리포트·토큰·Google 연동을 모두 지우고 되돌릴 수 없다. 같은 이메일·아이디로 바로 다시 가입할 수 있다
+- 본문: `hasPassword`가 `true`면 `{currentPassword}`, `false`면 `{email}`(자기 이메일, 대소문자까지 같아야 함). 맞는 항목이 없거나 비면 `400 INVALID_INPUT`(`fieldErrors` 없음)
+- `400 INVALID_CURRENT_PASSWORD`, `423 ACCOUNT_LOCKED`(로그인 실패와 합쳐 5회), `400 EMAIL_MISMATCH`, `401`, `404 USER_NOT_FOUND`(이미 탈퇴)
+- 서버가 열린 SSE를 닫는다. 재연결하지 않고 바로 토큰을 지워 로그아웃 상태로 돌리고 다른 탭에 로그아웃을 알린다(쿠키는 응답이 지우므로 `/auth/logout`은 부르지 않는다)
 
 ---
 
@@ -539,6 +549,7 @@ IN_PROGRESS ──시작 후 24시간 경과──▶ ABANDONED (최종)
 ### `/history` (5-1 문서 3-5)
 - 내 프로필: 이름·이메일·소셜 연동 정보 조회·수정 (`GET`/`PATCH /users/me`)
 - 비밀번호 변경(AIS-85): 현재·새·새 확인 → `PUT /users/me/password`. `INVALID_CURRENT_PASSWORD`는 입력란 아래, `ACCOUNT_LOCKED` 잠금 안내. 성공하면 안내 후 토큰 삭제·로그인 화면. `hasPassword` false면 메뉴 없음
+- 회원 탈퇴(AIS-87): 확인창에 삭제되는 내용·되돌릴 수 없음 안내 + 본인 확인(현재 비밀번호 또는 이메일) → `POST /users/me/withdrawal`. `INVALID_CURRENT_PASSWORD`·`EMAIL_MISMATCH`는 입력란 아래, `ACCOUNT_LOCKED` 잠금 안내, `USER_NOT_FOUND`는 로그아웃 처리. 성공하면 안내 후 로그인 화면
 - 응시 이력 행: 응시일(`createdAt`), 직무, 경력, 상태 배지(6종, `NO_ANSWER`는 "답변이 없어 종료됨", `ABANDONED`는 "중단됨"), 종합 점수(`totalScore`, null이면 `-`). 클릭 시 `/report/:sessionId`. `IN_PROGRESS`는 *"시작 후 24시간 안에 이어할 수 있어요"* 안내 + `/interview/:sessionId`로 이동
 - Empty: 안내 문구 + `첫 모의 면접 시작하기(/setup)` CTA
 
