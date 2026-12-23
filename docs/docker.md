@@ -119,11 +119,11 @@ docker build -f Dockerfile.e2e -t ai-interview-frontend-e2e:local .
 
    | 태그 | 용도 |
    | --- | --- |
-   | `develop` | 최신 `develop`. 자동 배포가 이 태그를 본다 |
+   | `develop` | 최신 `develop`. 직접 받아 볼 때 쓴다(자동 배포는 보지 않는다) |
    | `develop-<git sha>` | 커밋 추적용(전체 sha) |
-   | `develop-<실행 번호 6자리>-<git sha>` | 배포 순서 비교용(AIS-91). 예: `develop-000123-3b0be2e4…`. 실행 번호는 `github.run_number`를 0으로 채운 값이라 사전순으로 가장 큰 태그가 최신이다. 앱과 E2E가 같은 문자열을 쓰므로 앱 태그로 짝이 맞는 E2E 이미지를 찾는다 |
+   | `develop-<실행 번호 6자리>-<git sha>` | 자동 배포가 이 태그를 본다(AIS-91). 예: `develop-000123-3b0be2e4…`. 실행 번호는 `github.run_number`를 0으로 채운 값이라 사전순으로 가장 큰 태그가 최신이다. 앱과 E2E가 같은 문자열을 쓰므로 앱 태그로 짝이 맞는 E2E 이미지를 찾는다 |
 
-3. 로컬 k3d의 ArgoCD Image Updater가 `develop` 태그의 digest가 바뀐 것을 보고 새 이미지를 배포한다. 이미지의 `org.opencontainers.image.revision` 라벨(커밋 sha) 덕분에 앱 코드가 같아도 커밋마다 digest가 달라진다.
+3. 로컬 k3d의 ArgoCD Image Updater가 앱 이미지의 번호 태그 중 사전순으로 가장 뒤의 것을 골라 배포한다. E2E Job은 그 태그를 복사해 쓰며, E2E 이미지는 따로 추적하지 않는다. 같은 CI 실행을 다시 돌리면 같은 번호 태그를 덮어쓰므로 새로 배포되지 않는다. 이미지의 `org.opencontainers.image.revision` 라벨(커밋 sha)은 배포된 커밋을 확인할 때 쓴다.
 
 - 공개 패키지라 로그인 없이 받을 수 있다: `docker pull ghcr.io/dkfxnqlxmrkt/ai-interview-frontend:develop`
 - API 주소는 이미지에 없다. 배포하는 쪽이 `API_BASE_URL`로 넣는다(위 "런타임 설정").
