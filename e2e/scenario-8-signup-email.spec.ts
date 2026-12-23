@@ -11,7 +11,9 @@ test('회원가입: 메일로 받은 6자리 코드로 이메일을 인증하고
   await page.getByRole('tab', { name: '회원가입' }).click()
   await page.getByLabel('이름').fill(account.name)
   await page.getByLabel('아이디').fill(account.loginId)
-  await page.getByLabel('비밀번호').fill(account.password)
+  await page.getByLabel('비밀번호', { exact: true }).fill(account.password)
+  const passwordConfirm = page.getByLabel('비밀번호 확인', { exact: true })
+  await passwordConfirm.fill(`${account.password}x`)
   await page.getByLabel('이메일').fill(account.email)
 
   const signupButton = page.getByRole('button', { name: '가입하기', exact: true })
@@ -35,6 +37,10 @@ test('회원가입: 메일로 받은 6자리 코드로 이메일을 인증하고
   await page.getByRole('button', { name: '확인', exact: true }).click()
   await expect(page.getByText('인증 완료')).toBeVisible()
 
+  // 비밀번호 확인이 다르면 인증을 마쳐도 가입할 수 없다 (AIS-90)
+  await expect(page.getByText('비밀번호가 일치하지 않습니다.')).toBeVisible()
+  await expect(signupButton).toBeDisabled()
+  await passwordConfirm.fill(account.password)
   await expect(signupButton).toBeEnabled()
   const signedUp = page.waitForResponse((r) => r.url().endsWith('/api/v1/auth/signup'))
   await signupButton.click()

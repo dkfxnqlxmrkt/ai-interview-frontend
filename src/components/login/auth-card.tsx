@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { FindLoginIdForm, PasswordResetForm } from '@/components/login/account-recovery'
-import { AuthField } from '@/components/login/auth-field'
+import { AuthField, PasswordField } from '@/components/login/auth-field'
 import { EmailVerification } from '@/components/login/email-verification'
 import { GoogleIcon } from '@/components/login/google-icon'
 import {
@@ -26,7 +26,7 @@ type AuthTab = 'login' | 'signup'
 type AuthView = 'auth' | 'find-id' | 'reset-password'
 
 const HEADERS: Record<AuthTab | Exclude<AuthView, 'auth'>, { title: string; description: string }> = {
-  login: { title: '다시 오신 걸 환영해요', description: '로그인하고 면접 연습을 이어가세요.' },
+  login: { title: '로그인', description: '로그인하고 AI 모의 면접을 시작하세요.' },
   signup: { title: '계정 만들기', description: '1분이면 첫 모의 면접을 시작할 수 있어요.' },
   'find-id': { title: '아이디 찾기', description: '가입할 때 쓴 이메일로 인증 코드를 받아 아이디를 확인하세요.' },
   'reset-password': { title: '비밀번호 찾기', description: '아이디와 가입 이메일로 인증한 뒤 새 비밀번호를 정하세요.' },
@@ -121,6 +121,8 @@ export function AuthCard() {
   const [focusLoginPassword, setFocusLoginPassword] = useState(false)
   // 가입은 이 이메일로 인증을 마친 뒤에만 보낸다 (3-2 문서 1-6)
   const [verifiedEmail, setVerifiedEmail] = useState<string | null>(null)
+  // 가입 비밀번호와 확인 값. 확인 값은 화면에서만 비교하고 서버로 보내지 않는다 (5-1 문서 3-1)
+  const [signupPassword, setSignupPassword] = useState({ value: '', confirm: '' })
   // 로그인 상태 유지 (기본 해제). 일반 로그인·가입 후 자동 로그인·Google 로그인이 같이 쓴다 (5-1 문서 3-1)
   const [rememberMe, setRememberMe] = useState(false)
   const loginPasswordRef = useRef<HTMLInputElement>(null)
@@ -169,6 +171,7 @@ export function AuthCard() {
     setTab(next)
     // 탭을 바꾸면 가입 폼 입력이 사라지므로 인증도 다시 한다
     setVerifiedEmail(null)
+    setSignupPassword({ value: '', confirm: '' })
     setFormAlert(null)
     setFieldErrors({})
     setLoginNotice(null)
@@ -205,8 +208,7 @@ export function AuthCard() {
     } catch (error) {
       if (isSignupLoginFailedError(error)) {
         // 가입은 완료됐으므로 가입 폼 에러 대신 로그인 탭으로 안내한다
-        setTab('login')
-        setVerifiedEmail(null)
+        handleTabChange('login')
         setLoginNotice(SIGNUP_LOGIN_FAILED_MESSAGE)
         setLoginIdPrefill((prev) => ({ loginId: error.loginId, seq: prev.seq + 1 }))
         setFocusLoginPassword(true)
@@ -241,7 +243,7 @@ export function AuthCard() {
             name: readField(form, 'name'),
             loginId: readField(form, 'loginId'),
             email: verifiedEmail ?? readField(form, 'email'),
-            password: readField(form, 'password'),
+            password: signupPassword.value,
           },
           rememberMe,
         ),
@@ -261,6 +263,8 @@ export function AuthCard() {
   }
 
   const busy = pending !== null
+  // 확인 칸이 비어 있으면 안내하지 않는다. 그대로 제출하면 브라우저 필수 입력 검사가 막는다
+  const passwordMismatch = signupPassword.confirm !== '' && signupPassword.confirm !== signupPassword.value
   const header = HEADERS[view === 'auth' ? tab : view]
 
   const googleButton = (
@@ -281,7 +285,7 @@ export function AuthCard() {
     </Button>
   )
 
-  // Google 버튼이 보이는 곳(로그인·가입, 아이디 찾기)에 함께 둔다
+  // 로그인·가입 폼과 아이디 찾기의 Google 버튼 옆에 둔다. 선택값은 모두 같이 쓴다
   const rememberMeCheckbox = (
     <label className="flex items-center gap-2 self-start text-sm">
       <input
@@ -296,7 +300,7 @@ export function AuthCard() {
   )
 
   return (
-    <Card className="w-full max-w-md justify-self-center shadow-xl shadow-primary/5 lg:justify-self-end">
+    <Card className="w-full max-w-md justify-self-center shadow-xl shadow-primary/5 max-lg:order-first lg:justify-self-end">
       <CardHeader>
         <CardTitle className="text-xl">{header.title}</CardTitle>
         <CardDescription>{header.description}</CardDescription>
@@ -338,15 +342,6 @@ export function AuthCard() {
                 <AlertDescription>{oauthErrorMessage(oauthError)}</AlertDescription>
               </Alert>
             )}
-
-            {googleButton}
-            {rememberMeCheckbox}
-
-            <div className="flex items-center gap-3 text-xs text-muted-foreground">
-              <span className="h-px flex-1 bg-border" />
-              또는 아이디로 {tab === 'login' ? '로그인' : '가입'}
-              <span className="h-px flex-1 bg-border" />
-            </div>
 
             <Tabs value={tab} onValueChange={(v) => handleTabChange(v as AuthTab)}>
               <TabsList className="w-full">
@@ -392,45 +387,47 @@ export function AuthCard() {
                     placeholder="아이디를 입력하세요"
                     required
                   />
-                  <AuthField
+                  <PasswordField
                     {...fieldProps('login', 'password')}
                     label="비밀번호"
                     ref={loginPasswordRef}
-                    type="password"
                     autoComplete="current-password"
                     placeholder="비밀번호를 입력하세요"
                     required
                   />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    {rememberMeCheckbox}
+                    <div className="flex gap-1.5 text-sm text-muted-foreground">
+                      <button
+                        type="button"
+                        className="underline-offset-2 hover:underline"
+                        onClick={() => {
+                          setResetLoginId('')
+                          openView('find-id')
+                        }}
+                        disabled={busy}
+                      >
+                        아이디 찾기
+                      </button>
+                      <span aria-hidden="true">·</span>
+                      <button
+                        type="button"
+                        className="underline-offset-2 hover:underline"
+                        onClick={() => {
+                          setResetLoginId('')
+                          openView('reset-password')
+                        }}
+                        disabled={busy}
+                      >
+                        비밀번호 찾기
+                      </button>
+                    </div>
+                  </div>
                   <Button type="submit" size="lg" className="h-10 w-full" disabled={busy}>
                     {pending === 'local' && <Loader2 className="animate-spin" aria-hidden="true" />}
                     {pending === 'local' ? '로그인 중...' : '로그인'}
                   </Button>
                 </form>
-                <div className="flex justify-center gap-3 text-sm text-muted-foreground">
-                  <button
-                    type="button"
-                    className="underline-offset-2 hover:underline"
-                    onClick={() => {
-                      setResetLoginId('')
-                      openView('find-id')
-                    }}
-                    disabled={busy}
-                  >
-                    아이디 찾기
-                  </button>
-                  <span aria-hidden="true">·</span>
-                  <button
-                    type="button"
-                    className="underline-offset-2 hover:underline"
-                    onClick={() => {
-                      setResetLoginId('')
-                      openView('reset-password')
-                    }}
-                    disabled={busy}
-                  >
-                    비밀번호 찾기
-                  </button>
-                </div>
               </TabsContent>
 
               <TabsContent value="signup" className="pt-4">
@@ -469,21 +466,42 @@ export function AuthCard() {
                     onGoLogin={() => handleTabChange('login')}
                     disabled={busy}
                   />
-                  <AuthField
+                  <PasswordField
                     {...fieldProps('signup', 'password')}
                     label="비밀번호"
-                    type="password"
                     autoComplete="new-password"
                     placeholder="8~64자"
                     minLength={8}
                     maxLength={64}
+                    value={signupPassword.value}
+                    onChange={(e) => {
+                      const { value } = e.target
+                      setSignupPassword((prev) => ({ ...prev, value }))
+                      clearFieldError('password')
+                    }}
                     required
                   />
+                  <PasswordField
+                    id="signup-passwordConfirm"
+                    label="비밀번호 확인"
+                    autoComplete="new-password"
+                    placeholder="한 번 더 입력하세요"
+                    maxLength={64}
+                    value={signupPassword.confirm}
+                    onChange={(e) => {
+                      const { value } = e.target
+                      setSignupPassword((prev) => ({ ...prev, confirm: value }))
+                    }}
+                    error={passwordMismatch ? '비밀번호가 일치하지 않습니다.' : undefined}
+                    disabled={busy}
+                    required
+                  />
+                  {rememberMeCheckbox}
                   <Button
                     type="submit"
                     size="lg"
                     className="h-10 w-full"
-                    disabled={busy || verifiedEmail === null}
+                    disabled={busy || verifiedEmail === null || passwordMismatch}
                     aria-describedby={verifiedEmail === null ? 'signup-verify-hint' : undefined}
                   >
                     {pending === 'local' && <Loader2 className="animate-spin" aria-hidden="true" />}
@@ -497,6 +515,14 @@ export function AuthCard() {
                 </form>
               </TabsContent>
             </Tabs>
+
+            <div className="flex items-center gap-3 text-xs text-muted-foreground">
+              <span className="h-px flex-1 bg-border" />
+              또는
+              <span className="h-px flex-1 bg-border" />
+            </div>
+
+            {googleButton}
           </>
         )}
       </CardContent>

@@ -26,7 +26,7 @@ test('일반 로그인 후 대기실 장비 점검을 거쳐 면접 첫 질문�
   await page.goto('/login')
   await expect(page.getByRole('tab', { name: '로그인' })).toHaveAttribute('aria-selected', 'true')
   await page.getByLabel('아이디').fill(account.loginId)
-  await page.getByLabel('비밀번호').fill(account.password)
+  await page.getByLabel('비밀번호', { exact: true }).fill(account.password)
   await page.getByRole('button', { name: '로그인', exact: true }).click()
   await page.waitForURL('**/setup')
   await expect(page.getByRole('heading', { name: '면접 설정 및 장비 점검' })).toBeVisible()
@@ -75,7 +75,7 @@ test.describe('로그인 상태 유지 (AIS-86)', () => {
     await expect(checkbox).not.toBeChecked()
     if (rememberMe) await checkbox.check()
     await page.getByLabel('아이디').fill(account.loginId)
-    await page.getByLabel('비밀번호').fill(account.password)
+    await page.getByLabel('비밀번호', { exact: true }).fill(account.password)
     await page.getByRole('button', { name: '로그인', exact: true }).click()
     await page.waitForURL('**/setup')
   }
