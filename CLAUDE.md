@@ -8,7 +8,7 @@ AI 면접 시스템의 React 프론트엔드 레포지토리. 로그인 → 면�
 | --- | --- | --- |
 | 로그인·대기실 | AIS-24 (8-2) | Google OAuth 로그인(기존 계정 연결 비밀번호 확인), 가입 이메일 인증(AIS-84), 아이디 찾기·비밀번호 재설정(AIS-85), JWT 저장·갱신, `getUserMedia` 캠·마이크 점검, 직무·경력 선택 후 세션 생성 |
 | 실시간 면접 | AIS-25 (8-3) | `Web Speech API` 한국어 STT, 침묵 감지·타이머 자동 제출, 꼬리질문 배지, 카메라·마이크·음성 인식이 끊기면 다시 연결(타이머는 계속 흐름, 텍스트 입력은 관리자 전용) |
-| 리포트·이력 | AIS-26 (8-4) | SSE(`REPORT_READY`/`REPORT_FAILED`) 알림, 종합 코칭 리포트 대시보드, 재분석, 과거 면접 이력, 마이페이지 비밀번호 변경(AIS-85) |
+| 리포트·이력 | AIS-26 (8-4) | SSE(`REPORT_READY`/`REPORT_FAILED`) 알림, 종합 코칭 리포트 대시보드, 재분석, 과거 면접 이력, 마이페이지 비밀번호 변경(AIS-85)·회원 탈퇴(AIS-87) |
 
 **API 계약(REST·SSE 요청·응답, 에러 코드, 세션 상태)은 [.claude/references/contracts.md](.claude/references/contracts.md)에 정리한다.** 코드를 쓰기 전에 해당 절을 읽는다. 원본은 Confluence AIS 스페이스(3-2 REST·SSE API, 5-1 화면 설계서)이며, 둘이 다르면 Confluence를 따르고 `/spec-sync`로 요약을 갱신한다. (파일이 아직 없으면 `/spec-sync`로 처음 만든다)
 
@@ -60,8 +60,8 @@ npm run build          # 프로덕션 빌드 (tsc -b && vite build → dist/)
 
 ```bash
 npx playwright install chromium  # 처음 한 번 (sudo 불필요)
-npm run test:e2e                 # fake 모드(기본): 시나리오 1·2·4·5·6·7·8·9 — 로그인 → 대기실 → 면접 루프(꼬리 질문) → 종료 → 채점·리포트 완료, 이력·토스트·404·로그아웃 SSE 종료, 프로필 조회·수정, 음성 인식 불가·관리자 텍스트 입력, 이어하기·새로고침, 이메일 인증 가입(Mailpit)·Google 연결 비밀번호 확인, 아이디 찾기·비밀번호 재설정·변경(Mailpit)
-npm run test:e2e:outage          # outage 모드: 시나리오 1·3(+4의 태그 없는 테스트, 5, 8, 9) — 꼬리 질문 MAIN 대체 → 종료 → 세션 FAILED
+npm run test:e2e                 # fake 모드(기본): 시나리오 1·2·4·5·6·7·8·9·10 — 로그인 → 대기실 → 면접 루프(꼬리 질문) → 종료 → 채점·리포트 완료, 이력·토스트·404·로그아웃 SSE 종료, 프로필 조회·수정, 음성 인식 불가·관리자 텍스트 입력, 이어하기·새로고침, 이메일 인증 가입(Mailpit)·Google 연결 비밀번호 확인, 아이디 찾기·비밀번호 재설정·변경(Mailpit), 회원 탈퇴 후 재가입
+npm run test:e2e:outage          # outage 모드: 시나리오 1·3(+4의 태그 없는 테스트, 5, 8, 9, 10) — 꼬리 질문 MAIN 대체 → 종료 → 세션 FAILED
 npm run test:e2e:real-stt        # 실제 Web Speech API 인식 (Google Chrome·네트워크). 먼저 bash e2e/real-stt/make-answer-wav.sh
 ```
 

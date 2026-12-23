@@ -12,6 +12,7 @@ import type {
   SignupRequest,
   SignupResponse,
   TokenResponse,
+  WithdrawalRequest,
 } from '@/api/types'
 import { announceLogin, clearTokens, setLogoutPending, setTokens } from '@/auth/token-store'
 
@@ -124,6 +125,16 @@ export async function logout(): Promise<void> {
   } finally {
     clearTokens('logout')
   }
+}
+
+/**
+ * 회원 탈퇴 (204, 3-2 문서 1-9). 계정과 면접 기록을 바로 모두 지운다. 되돌릴 수 없다.
+ * 응답이 Refresh Token 쿠키도 지우므로 logout 요청 없이 토큰만 버리고 다른 탭에 알린다. 서버가 닫은 SSE가 재연결하기 전에 구독이 끝난다.
+ * 실패: INVALID_INPUT·INVALID_CURRENT_PASSWORD·EMAIL_MISMATCH(400), ACCOUNT_LOCKED(423), USER_NOT_FOUND(404, 이미 탈퇴)
+ */
+export async function withdraw(request: WithdrawalRequest): Promise<void> {
+  await apiFetch<void>('/api/v1/users/me/withdrawal', { method: 'POST', body: request })
+  clearTokens('logout')
 }
 
 /** Google 로그인 시작 주소. window.location.assign으로 이동한다 (XHR 아님) */

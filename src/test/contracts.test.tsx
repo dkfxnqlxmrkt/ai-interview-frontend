@@ -17,6 +17,7 @@ import {
   requestEmailVerification,
   requestLoginIdRecovery,
   requestPasswordReset,
+  withdraw,
   signup,
 } from '@/api/auth'
 import { apiFetch } from '@/api/client'
@@ -104,6 +105,7 @@ const ERROR_CODES = {
   INVALID_OAUTH2_LINK_TOKEN: true,
   INVALID_CURRENT_PASSWORD: true,
   PASSWORD_NOT_SET: true,
+  EMAIL_MISMATCH: true,
   FORBIDDEN: true,
   USER_NOT_FOUND: true,
   NOT_FOUND: true,
@@ -244,13 +246,14 @@ describe('계약 예시를 API 레이어가 그대로 처리한다', () => {
     },
   )
 
-  it('password-reset·confirm·complete, users/me/password: 204 본문 없음', async () => {
+  it('password-reset·confirm·complete, users/me/password·withdrawal: 204 본문 없음', async () => {
     signIn()
     server.use(
       http.post(url('/api/v1/auth/password-reset'), () => new HttpResponse(null, { status: 204 })),
       http.post(url('/api/v1/auth/password-reset/confirm'), () => new HttpResponse(null, { status: 204 })),
       http.post(url('/api/v1/auth/password-reset/complete'), () => new HttpResponse(null, { status: 204 })),
       http.put(url('/api/v1/users/me/password'), () => new HttpResponse(null, { status: 204 })),
+      http.post(url('/api/v1/users/me/withdrawal'), () => new HttpResponse(null, { status: 204 })),
     )
     await expect(requestPasswordReset({ loginId: 'tester', email: 'a@example.com' })).resolves.toBeUndefined()
     await expect(confirmPasswordReset({ email: 'a@example.com', code: '123456' })).resolves.toBeUndefined()
@@ -258,6 +261,7 @@ describe('계약 예시를 API 레이어가 그대로 처리한다', () => {
       completePasswordReset({ email: 'a@example.com', code: '123456', newPassword: 'password2!' }),
     ).resolves.toBeUndefined()
     await expect(changePassword({ currentPassword: 'password1!', newPassword: 'password2!' })).resolves.toBeUndefined()
+    await expect(withdraw({ currentPassword: 'password2!' })).resolves.toBeUndefined()
   })
 
   it('auth/signup.response', async () => {

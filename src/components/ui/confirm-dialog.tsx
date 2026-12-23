@@ -9,12 +9,14 @@ type Props = {
   title: string
   description: string
   confirmLabel: string
+  /** 설명과 버튼 사이에 넣는 내용 (예: 확인 입력란) */
+  children?: React.ReactNode
   /** 지금은 확인할 수 없는 상태. 포커스는 버튼에 남는다 */
   confirmDisabled?: boolean
   destructive?: boolean
 }
 
-/** 확인·취소를 묻는 모달. 열리면 취소 버튼에 포커스가 가고, 닫으면 열기 전 요소로 돌아간다 */
+/** 확인·취소를 묻는 모달. 열리면 첫 입력란(없으면 취소 버튼)에 포커스가 가고, 닫으면 열기 전 요소로 돌아간다 */
 export function ConfirmDialog({
   open,
   onCancel,
@@ -24,6 +26,7 @@ export function ConfirmDialog({
   confirmLabel,
   confirmDisabled = false,
   destructive = false,
+  children,
 }: Props) {
   return (
     <AlertDialog.Root
@@ -41,6 +44,7 @@ export function ConfirmDialog({
               {description}
             </AlertDialog.Description>
           </div>
+          {children}
           <div className="flex justify-end gap-2">
             <AlertDialog.Close render={<Button variant="outline" size="lg" />}>취소</AlertDialog.Close>
             <Button

@@ -26,6 +26,8 @@ export type ErrorCode =
   // 비밀번호 변경 (3-2 문서 1-8)
   | 'INVALID_CURRENT_PASSWORD'
   | 'PASSWORD_NOT_SET'
+  // 회원 탈퇴 (3-2 문서 1-9)
+  | 'EMAIL_MISMATCH'
   | 'FORBIDDEN'
   | 'USER_NOT_FOUND'
   | 'NOT_FOUND'
@@ -144,6 +146,9 @@ export type ChangePasswordRequest = {
   currentPassword: string
   newPassword: string
 }
+
+/** 회원 탈퇴 본인 확인 (3-2 문서 1-9) → 204. hasPassword면 현재 비밀번호, 아니면 자기 이메일(대소문자까지 같아야 함) */
+export type WithdrawalRequest = { currentPassword: string } | { email: string }
 
 /** Google 계정 연결 확인 (3-2 문서 1-7) → 200 TokenResponse */
 export type OAuthLinkRequest = {

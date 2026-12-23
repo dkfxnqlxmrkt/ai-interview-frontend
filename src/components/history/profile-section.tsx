@@ -5,6 +5,7 @@ import { errorMessage, hasErrorCode, isAbortError, isApiError, isRetryable } fro
 import type { OAuthConnection, UserResponse } from '@/api/types'
 import { useAuth } from '@/auth/auth-context'
 import { PasswordChangeForm } from '@/components/history/password-change-form'
+import { WithdrawalSection } from '@/components/history/withdrawal-section'
 import { GoogleIcon } from '@/components/login/google-icon'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -115,6 +116,7 @@ export function ProfileSection() {
           <OAuthConnections connections={user.oauthConnections} />
         </div>
       )}
+      {state.kind === 'ready' && user && !editing && !changingPassword && <WithdrawalSection user={user} />}
     </section>
   )
 }
