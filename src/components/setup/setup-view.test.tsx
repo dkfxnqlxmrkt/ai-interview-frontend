@@ -153,7 +153,7 @@ describe('대기실 (/setup)', () => {
     )
     const router = renderSetup()
     await userEvent.click(await screen.findByRole('radio', { name: /정보통신/ }))
-    await userEvent.click(screen.getByRole('radio', { name: /경력/ }))
+    await userEvent.click(screen.getByRole('radio', { name: '경력' }))
     await waitFor(() => expect(startButton()).toBeEnabled())
     await userEvent.click(startButton())
 
