@@ -96,7 +96,11 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # 앱 이미지보다 먼저 올린다. Image Updater가 앱 이미지를 먼저 보면 새 화면을 옛 E2E로 테스트하게 된다 (AIS-74)
+      # 두 이미지에 같이 붙이는 번호 태그. 사전순으로 비교해도 순서가 맞게 실행 번호를 6자리로 채운다 (AIS-91)
+      - name: 번호 태그 만들기
+        run: printf 'NUMBERED_TAG=develop-%06d-%s\n' "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" >> "$GITHUB_ENV"
+
+      # 앱 이미지보다 먼저 올린다. 배포는 앱의 번호 태그를 E2E에도 그대로 쓰므로, 앱 태그가 보이면 같은 태그의 E2E 이미지가 이미 있어야 한다 (AIS-91)
       - name: E2E 이미지 빌드·push
         uses: docker/build-push-action@v7
         with:
@@ -106,6 +110,7 @@ jobs:
           push: true
           provenance: false
           tags: |
+            ${{ env.E2E_IMAGE }}:${{ env.NUMBERED_TAG }}
             ${{ env.E2E_IMAGE }}:develop-${{ github.sha }}
             ${{ env.E2E_IMAGE }}:develop
           labels: |
@@ -125,6 +130,7 @@ jobs:
           push: true
           provenance: false
           tags: |
+            ${{ env.IMAGE }}:${{ env.NUMBERED_TAG }}
             ${{ env.IMAGE }}:develop-${{ github.sha }}
             ${{ env.IMAGE }}:develop
           labels: |

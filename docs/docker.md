@@ -115,12 +115,13 @@ docker build -f Dockerfile.e2e -t ai-interview-frontend-e2e:local .
 `develop`에 병합하면 사람 손 없이 로컬 k3d까지 배포된다(AIS-73). 운영 이미지·배포는 AIS-29에서 다룬다.
 
 1. `develop` push → `.github/workflows/ci.yml`의 `test` job이 통과하면 `image` job이 linux/amd64 이미지를 만든다. PR에서는 `image` job이 돌지 않는다.
-2. GHCR에 E2E 이미지 `ghcr.io/dkfxnqlxmrkt/ai-interview-frontend-e2e`, 앱 이미지 `ghcr.io/dkfxnqlxmrkt/ai-interview-frontend` 순서로 올린다. 앱 이미지가 배포될 때 같은 커밋의 E2E 이미지가 이미 있어야 하므로 순서를 바꾸지 않는다. 태그는 둘 다 2개다.
+2. GHCR에 E2E 이미지 `ghcr.io/dkfxnqlxmrkt/ai-interview-frontend-e2e`, 앱 이미지 `ghcr.io/dkfxnqlxmrkt/ai-interview-frontend` 순서로 올린다. 앱 태그가 보이면 같은 태그의 E2E 이미지가 이미 있어야 하므로 순서를 바꾸지 않는다. 태그는 둘 다 3개다.
 
    | 태그 | 용도 |
    | --- | --- |
    | `develop` | 최신 `develop`. 자동 배포가 이 태그를 본다 |
    | `develop-<git sha>` | 커밋 추적용(전체 sha) |
+   | `develop-<실행 번호 6자리>-<git sha>` | 배포 순서 비교용(AIS-91). 예: `develop-000123-3b0be2e4…`. 실행 번호는 `github.run_number`를 0으로 채운 값이라 사전순으로 가장 큰 태그가 최신이다. 앱과 E2E가 같은 문자열을 쓰므로 앱 태그로 짝이 맞는 E2E 이미지를 찾는다 |
 
 3. 로컬 k3d의 ArgoCD Image Updater가 `develop` 태그의 digest가 바뀐 것을 보고 새 이미지를 배포한다. 이미지의 `org.opencontainers.image.revision` 라벨(커밋 sha) 덕분에 앱 코드가 같아도 커밋마다 digest가 달라진다.
 
