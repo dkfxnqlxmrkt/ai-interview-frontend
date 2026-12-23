@@ -83,7 +83,7 @@ fake·outage 모드는 질문이 고정 문장이거나 지식 베이스 본질�
 
 | 파일 | 내용 |
 | --- | --- |
-| `fixtures.ts` | `account`(실행마다 UUID loginId로 가입, 비밀번호 랜덤), `authedPage`(API 로그인 → Refresh Token을 앱 저장소에 주입), 모든 페이지에 getUserMedia 기록기 |
+| `fixtures.ts` | `account`(실행마다 UUID loginId로 가입, 비밀번호 랜덤), `accountCleanup`(끝나면 만든 계정 탈퇴), `authedPage`(API 로그인 → Refresh Token을 앱 저장소에 주입), 모든 페이지에 getUserMedia 기록기 |
 | `support/fake-speech.ts` | 가짜 `SpeechRecognition`·`webkitSpeechRecognition`(`addInitScript`). `speak()`이 중간·최종 결과를 흘리고 멈춘다. `failRecognition()`은 인식을 오류로 끝내고, `removeSpeechRecognition`은 미지원 브라우저를 흉내 낸다 |
 | `support/media-tracker.ts` | getUserMedia 스트림 기록 → 화면을 떠난 뒤 live 트랙 0 확인. `endTracks()`는 장치 분리처럼 트랙을 끝낸다 |
 | `global-setup.ts` | 시작 점검: worker `/health/llm`이 `E2E_LLM_MODE` 기대값과 같은지 |
@@ -105,7 +105,11 @@ fake·outage 모드는 질문이 고정 문장이거나 지식 베이스 본질�
 
 - 가짜 장치: `--use-fake-device-for-media-stream`, `--use-fake-ui-for-media-stream`, 권한 `camera`·`microphone` 허용, `--autoplay-policy=no-user-gesture-required`(마이크 레벨 AudioContext).
 - 침묵·제한 시간은 앱 설정(`src/lib/interview-config.ts`)을 그대로 쓴다. 테스트용 분기를 앱에 넣지 않는다.
-- 매번 새 계정이라 재실행해도 데이터 충돌이 없다. 테스트 계정·세션은 DB에 남는다(로컬 전용).
+- 매번 새 계정이라 재실행해도 데이터 충돌이 없다.
+- 테스트가 끝나면(실패 포함) 만든 계정을 탈퇴 API로 지운다(`fixtures.ts`의 `accountCleanup`, AIS-87). 면접·리포트도 함께 지워진다.
+  - 계정은 `newTestAccount()`로만 만든다. 테스트가 비밀번호를 바꾸면 `account.password`도 바꿔 둔다.
+  - 지우지 못하면 `[e2e] 경고: 테스트 계정 …` 로그만 남기고 테스트 결과는 바꾸지 않는다. 실행을 강제로 끝내면 그때 만든 계정이 남는다.
+  - 남은 계정은 아이디 `e2e_` + 16진수 24자, 이메일 `<아이디>@example.com`으로 알아본다.
 
 ## real-stt
 

@@ -35,14 +35,42 @@ export type Tokens = {
   refreshToken: string
 }
 
+/** 이 테스트에서 만든 계정. 끝나면 withdrawCreatedAccounts가 비운다 */
+const createdAccounts: TestAccount[] = []
+
 /** 실행마다 새 계정 (UUID 기반 loginId: 영문·숫자·_ 4~50자). 이메일도 계정마다 달라 재요청 60초 제한에 걸리지 않는다 */
 export function newTestAccount(): TestAccount {
   const loginId = `e2e_${randomUUID().replaceAll('-', '').slice(0, 24)}`
-  return {
+  const account = {
     loginId,
     password: randomBytes(24).toString('base64url'),
     name: 'E2E 테스트',
     email: `${loginId}@example.com`,
+  }
+  createdAccounts.push(account)
+  return account
+}
+
+/**
+ * newTestAccount로 만든 계정을 모두 탈퇴시킨다 (3-2 문서 1-9). 테스트가 비밀번호를 바꿨으면 account.password도 바꿔 둬야 한다.
+ * 실패해도 테스트 결과를 덮지 않게 경고만 남긴다.
+ */
+export async function withdrawCreatedAccounts(request: APIRequestContext): Promise<void> {
+  for (const account of createdAccounts.splice(0)) {
+    try {
+      const { accessToken } = await login(request, account)
+      await expectNoContent(
+        '탈퇴',
+        await request.post(`${API_BASE_URL}/api/v1/users/me/withdrawal`, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+          data: { currentPassword: account.password },
+        }),
+      )
+    } catch (error) {
+      // Playwright 오류의 호출 로그에는 요청 헤더(토큰)가 나오므로 첫 줄만 남긴다
+      const reason = String(error).split('\n')[0]
+      console.warn(`[e2e] 경고: 테스트 계정 ${account.loginId}을 지우지 못했다. ${reason}`)
+    }
   }
 }
 

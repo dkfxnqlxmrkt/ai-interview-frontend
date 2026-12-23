@@ -53,6 +53,7 @@ test('비밀번호 찾기: 메일 코드로 확인하고 새 비밀번호를 정
     data: { loginId: account.loginId, password: account.password },
   })
   expect(old.status()).toBe(401)
+  account.password = password
 
   await expect(page.getByLabel('아이디')).toHaveValue(account.loginId)
   await page.getByLabel('비밀번호', { exact: true }).fill(password)
@@ -77,6 +78,7 @@ test('마이페이지 비밀번호 변경: 바꾸면 로그아웃되고 새 비�
   const changed = page.waitForResponse((r) => r.url().endsWith('/api/v1/users/me/password'))
   await form.getByRole('button', { name: '비밀번호 바꾸기' }).click()
   expect((await changed).status()).toBe(204)
+  account.password = password
 
   await page.waitForURL('**/login')
   await expect(page.getByText('비밀번호가 바뀌어 다시 로그인해 주세요.')).toBeVisible()
