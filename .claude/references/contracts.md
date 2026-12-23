@@ -9,8 +9,9 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 | 3-2 REST·SSE API | 38830092 | [3-2. REST·SSE API 명세](https://dkfxnqlxmrkt.atlassian.net/wiki/spaces/AIS/pages/38830092/3-2.+REST+SSE+API) |
 | 5-1 화면 설계서 | 39976964 | [5-1. 화면 구조 및 프로토타입 설계서 (UI/UX)](https://dkfxnqlxmrkt.atlassian.net/wiki/spaces/AIS/pages/39976964/5-1.+UI+UX) |
 
-마지막 동기화: 2026-12-22 (1-1 v6, 2-3 v1, 3-2 v24, 5-1 v10). AIS-86 부분만 3-2 v27 1장·5-1 v11 3-1 기준(나머지 절은 v24·v10 그대로). AIS-87 부분만 3-2 v29 1-9·5-1 v14 3-5 기준
+마지막 동기화: 2026-12-22 (1-1 v6, 2-3 v1, 3-2 v24, 5-1 v10). AIS-86 부분만 3-2 v27 1장·5-1 v11 3-1 기준(나머지 절은 v24·v10 그대로). AIS-87 부분만 3-2 v29 1-9·5-1 v14 3-5 기준. AIS-90 부분(1장, 2장, 3-1, 3-2, 3-5, 3-6)은 2026-12-23 5-1 v16 기준
 
+- 5-1 v16 메시지: "AIS-90: 3-6 제목 위치와 비밀번호 보이기 대상 바로잡기" — 로그인 카드 순서, 비밀번호 보이기·확인, `/account` 분리
 - 3-2 v29 메시지: "AIS-87: 회원 탈퇴 API (1-9)"
 - 5-1 v14 메시지: "AIS-87: 마이페이지 회원 탈퇴 메뉴·확인창"
 - 3-2 v27 메시지: "AIS-86: Refresh Token을 HttpOnly 쿠키로, 화면 주소 /api 라우팅, 재사용 유예"
@@ -206,7 +207,7 @@ Set-Cookie: ais_refresh_token=...; Path=/api/v1/auth; HttpOnly; SameSite=Strict;
 
 - `phoneNumber`·`birthDate`(`YYYY-MM-DD`)·`gender`(`M` | `F`): nullable (입력하지 않았거나 삭제했으면 `null`)
 - `role`: `ROLE_USER` | `ROLE_ADMIN`
-- `hasPassword`(필수, 3-2 v24): 비밀번호가 있는지. Google로만 가입한 계정이면 `false` → 마이페이지 비밀번호 변경 메뉴를 숨긴다
+- `hasPassword`(필수, 3-2 v24): 비밀번호가 있는지. Google로만 가입한 계정이면 `false` → 계정 설정 비밀번호 변경 메뉴를 숨긴다
 - `PATCH` 검증: `name` 1~100자, `phoneNumber` 숫자와 `-` 9~20자, `birthDate` 과거 날짜, `gender` `M`·`F` → 위반 시 `400 INVALID_INPUT`(예: `{"field":"gender","message":"M 또는 F여야 합니다."}`), 전화번호를 바꿀 때 중복이면 `409 DUPLICATE_PHONE_NUMBER`
 - `PATCH`는 JSON Merge Patch다(3-2 v17). 바꾸지 않을 항목은 요청에서 빼고, `phoneNumber`·`birthDate`·`gender`에 `null`을 보내면 삭제한다. `name`은 `null`이면 `400 INVALID_INPUT`. 빈 문자열은 검증 위반. `GET`·`PATCH` 응답 형식은 같다.
 - `oauthConnections`: 소셜 연동 목록. `provider`는 제공자 이름(`GOOGLE` 등), `connectedAt`은 오프셋 없는 LocalDateTime(소수 초 포함 가능). 연동일 오름차순, 없으면 항상 `[]`(null 아님). 소셜 식별자는 내려주지 않는다. 연동 추가·해제 API 없음(표시만)
@@ -500,22 +501,24 @@ IN_PROGRESS ──시작 후 24시간 경과──▶ ABANDONED (최종)
 | `/setup` | 면접 설정·장비 점검 | `POST /interviews/sessions` |
 | `/interview/:sessionId` | 실시간 모의 면접 | `GET .../sessions/{id}`, `.../answers`, `.../questions/next`, `.../finish` |
 | `/report/:sessionId` | 분석 대기·코칭 리포트 | `GET .../sessions/{id}`, `GET .../report`, SSE |
-| `/history` | 마이페이지·면접 이력 | `GET /interviews/sessions`, `GET`/`PATCH /users/me` |
+| `/history` | 내 면접 이력 | `GET /interviews/sessions` |
+| `/account` | 계정 설정 | `GET`/`PATCH /users/me`, `PUT /users/me/password`, `POST /users/me/withdrawal` |
 
 ### 공통 레이아웃 (5-1 문서 2장)
-- 헤더: 로고, `새 면접 시작(/setup)`, `내 면접 이력(/history)`, 알림 벨(읽지 않음 배지), 프로필 메뉴(로그아웃 → `POST /auth/logout`)
+- 헤더: 로고, `새 면접 시작(/setup)`, `내 면접 이력(/history)`, 알림 벨(읽지 않음 배지), 사용자 메뉴(`계정 설정(/account)`, 로그아웃 → `POST /auth/logout`)
 - 전역 SSE: `REPORT_READY`/`REPORT_FAILED` 수신 시 우측 하단 토스트 + 벨 배지, 클릭하면 `/report/:sessionId`
 
 ### `/login` (5-1 문서 3-1)
-- **Google로 계속하기** 메인 CTA, 아래 일반 로그인(아이디·비밀번호)·회원가입 탭
+- 로그인 탭 순서(AIS-90): 아이디 → 비밀번호 → **로그인 상태 유지**(같은 줄 오른쪽에 아이디 찾기 · 비밀번호 찾기) → **로그인** → "또는" → **Google로 계속하기**. 회원가입 탭은 체크박스를 **가입하기** 바로 위에 둔다. lg 미만에서는 카드를 소개 문구보다 먼저 보여 준다
+- 비밀번호 입력란(AIS-90): 로그인·가입·재설정·변경에 보이기·숨기기 버튼(기본 숨김). 가입은 비밀번호 확인이 다르면 입력란 아래에 안내하고 **가입하기**를 끈다. 확인 값은 서버로 보내지 않는다
 - 로그인 성공 시 토큰 저장, 만료 시 refresh 자동 갱신
 - 예외: `INVALID_CREDENTIALS`, `ACCOUNT_LOCKED`(423), 회원가입 `INVALID_INPUT` `fieldErrors`·`DUPLICATE_*`, OAuth `?error=` 리다이렉트, `INVALID_AUTHORIZATION_CODE`
 - 회원가입 이메일 인증(AIS-84): **인증 코드 받기** → 코드 입력란·남은 유효 시간(10분) → **확인**. 인증을 마쳐야 **가입하기**가 켜지고, 인증 후 이메일을 바꾸면 다시 인증. 재발송은 60초 동안 끄고 남은 초 표시. 틀린 코드는 입력란 아래, 만료·5회 실패는 다시 받기, `DUPLICATE_EMAIL`은 로그인 탭 안내, `EMAIL_SEND_FAILED`는 잠시 후 재시도, `EMAIL_NOT_VERIFIED`는 다시 인증
 - Google 계정 연결(AIS-84, `/oauth2/callback?linkToken=`): "이미 이 이메일로 가입한 계정이 있습니다. 기존 계정의 비밀번호를 입력하면 Google 계정을 연결합니다" → 성공하면 로그인. `INVALID_CREDENTIALS`는 같은 화면 재입력, `ACCOUNT_LOCKED` 잠금 안내, `INVALID_OAUTH2_LINK_TOKEN`은 Google 로그인 다시. 취소하면 로그인 화면
-- 아이디 찾기·비밀번호 찾기(AIS-85): 로그인 폼 아래 링크. 코드 입력·남은 시간·재발송·코드 오류 안내는 가입과 같음. 아이디 찾기는 아이디 표시 + 로그인·비밀번호 찾기 버튼(Google 전용이면 Google로 계속하기). 비밀번호 찾기는 아이디·이메일 → 코드 → 새 비밀번호·확인 → *"비밀번호를 바꿨습니다. 다른 기기에서도 로그아웃됩니다"* 후 로그인 탭
+- 아이디 찾기·비밀번호 찾기(AIS-85): 로그인 상태 유지와 같은 줄 오른쪽 링크. 코드 입력·남은 시간·재발송·코드 오류 안내는 가입과 같음. 아이디 찾기는 아이디 표시 + 로그인·비밀번호 찾기 버튼(Google 전용이면 Google로 계속하기). 비밀번호 찾기는 아이디·이메일 → 코드 → 새 비밀번호·확인 → *"비밀번호를 바꿨습니다. 다른 기기에서도 로그아웃됩니다"* 후 로그인 탭
 
 ### `/setup` (5-1 문서 3-2)
-- 입력: 희망 직무 `occupation`(직군 코드 7개), 경력 `experience` 토글(`NEW` 신입 / `EXPERIENCED` 경력)
+- 입력: 희망 직무 `occupation`(직군 코드 7개), 경력 `experience` 토글(`NEW` 신입 / `EXPERIENCED` 경력). 버튼에는 한글만 표시
 - 미디어 점검: `getUserMedia` 웹캠 미리보기 + 실시간 마이크 입력 레벨 미터
 - 예외: 카메라·마이크 권한 거부 → 브라우저 권한 허용 가이드 경고 배너 + **면접 시작하기** 비활성화. (CLAUDE.md 규칙: 미지원·장치 없음도 처리)
 - `Web Speech API` 미지원 브라우저: 시작 버튼 비활성화 + 최신 Chrome 안내. `ROLE_ADMIN`은 이 이유만으로는 막지 않음
@@ -547,11 +550,14 @@ IN_PROGRESS ──시작 후 24시간 경과──▶ ABANDONED (최종)
 - `ABANDONED`: 24시간 안에 끝내지 않아 이어할 수 없고 리포트도 없다는 안내 + 새 면접 시작·목록 이동. 다시 분석하기 없음
 
 ### `/history` (5-1 문서 3-5)
+- 응시 이력 행: 응시일(`createdAt`), 직무, 경력, 상태 배지(6종, `NO_ANSWER`는 "답변이 없어 종료됨", `ABANDONED`는 "중단됨"), 종합 점수(`totalScore`, null이면 `-`). 클릭 시 `/report/:sessionId`. `IN_PROGRESS`는 *"시작 후 24시간 안에 이어할 수 있어요"* 안내 + `/interview/:sessionId`로 이동
+- Empty: 안내 문구 + `첫 모의 면접 시작하기(/setup)` CTA
+
+### `/account` (5-1 문서 3-6, AIS-90)
+- 로그인 필요. 헤더 사용자 메뉴의 **계정 설정**으로 들어온다
 - 내 프로필: 이름·이메일·소셜 연동 정보 조회·수정 (`GET`/`PATCH /users/me`)
 - 비밀번호 변경(AIS-85): 현재·새·새 확인 → `PUT /users/me/password`. `INVALID_CURRENT_PASSWORD`는 입력란 아래, `ACCOUNT_LOCKED` 잠금 안내. 성공하면 안내 후 토큰 삭제·로그인 화면. `hasPassword` false면 메뉴 없음
 - 회원 탈퇴(AIS-87): 확인창에 삭제되는 내용·되돌릴 수 없음 안내 + 본인 확인(현재 비밀번호 또는 이메일) → `POST /users/me/withdrawal`. `INVALID_CURRENT_PASSWORD`·`EMAIL_MISMATCH`는 입력란 아래, `ACCOUNT_LOCKED` 잠금 안내, `USER_NOT_FOUND`는 로그아웃 처리. 성공하면 안내 후 로그인 화면
-- 응시 이력 행: 응시일(`createdAt`), 직무, 경력, 상태 배지(6종, `NO_ANSWER`는 "답변이 없어 종료됨", `ABANDONED`는 "중단됨"), 종합 점수(`totalScore`, null이면 `-`). 클릭 시 `/report/:sessionId`. `IN_PROGRESS`는 *"시작 후 24시간 안에 이어할 수 있어요"* 안내 + `/interview/:sessionId`로 이동
-- Empty: 안내 문구 + `첫 모의 면접 시작하기(/setup)` CTA
 
 ---
 

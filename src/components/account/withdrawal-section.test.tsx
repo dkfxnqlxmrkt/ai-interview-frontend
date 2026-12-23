@@ -8,20 +8,15 @@ import { errorResponse, http, HttpResponse, meResponse, mockSse, server, signInA
 
 const WITHDRAWAL_URL = url('/api/v1/users/me/withdrawal')
 
-describe('마이페이지 회원 탈퇴', () => {
+describe('계정 설정 회원 탈퇴', () => {
   beforeEach(() => {
     signInAsUser()
-    server.use(
-      http.get(url('/api/v1/interviews/sessions'), () =>
-        HttpResponse.json({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }),
-      ),
-    )
   })
 
   /** 서버가 탈퇴와 함께 SSE를 닫는 것을 미리 닫아 흉내 낸다 (열린 목 스트림을 로그아웃이 끊으면 undici가 테스트 밖 예외를 낸다) */
-  async function renderHistory() {
+  async function renderAccount() {
     const sse = mockSse()
-    const router = createMemoryRouter(routes, { initialEntries: ['/history'] })
+    const router = createMemoryRouter(routes, { initialEntries: ['/account'] })
     render(<RouterProvider router={router} />)
     await vi.waitFor(() => expect(sse.connections).toHaveLength(1))
     sse.latest().close()
@@ -51,7 +46,7 @@ describe('마이페이지 회원 탈퇴', () => {
 
   it('삭제되는 내용을 안내하고, 비밀번호로 탈퇴하면 로그아웃 상태로 로그인 화면에 간다', async () => {
     const seen = serveWithdrawal()
-    const { router, sse } = await renderHistory()
+    const { router, sse } = await renderAccount()
     const dialog = await openDialog()
     expect(dialog.getByText(/되돌릴 수 없습니다/)).toBeInTheDocument()
     expect(dialog.getByRole('list', { name: '삭제되는 내용' })).toHaveTextContent('면접과 답변리포트알림Google 연동')
@@ -69,7 +64,7 @@ describe('마이페이지 회원 탈퇴', () => {
       http.get(url('/api/v1/users/me'), () => HttpResponse.json({ ...meResponse, hasPassword: false })),
       http.post(WITHDRAWAL_URL, () => errorResponse(400, 'EMAIL_MISMATCH', '다름')),
     )
-    const { router } = await renderHistory()
+    const { router } = await renderAccount()
     const dialog = await openDialog()
     expect(dialog.queryByLabelText('현재 비밀번호')).not.toBeInTheDocument()
     await userEvent.type(dialog.getByLabelText('이메일'), 'User@example.com')
@@ -90,19 +85,19 @@ describe('마이페이지 회원 탈퇴', () => {
     [500, 'INTERNAL_ERROR', '서버 오류'],
   ] as const)('%i %s이면 안내하고 로그인을 유지한다', async (status, code, text) => {
     server.use(http.post(WITHDRAWAL_URL, () => errorResponse(status, code, '서버 오류')))
-    const { router } = await renderHistory()
+    const { router } = await renderAccount()
     const dialog = await openDialog()
     await userEvent.type(dialog.getByLabelText('현재 비밀번호'), 'wrongpass')
     await userEvent.click(dialog.getByRole('button', { name: '탈퇴하기' }))
     expect(await dialog.findByText(text)).toBeInTheDocument()
-    expect(router.state.location.pathname).toBe('/history')
+    expect(router.state.location.pathname).toBe('/account')
     expect(getAccessToken()).not.toBeNull()
   })
 
   it('이미 탈퇴한 계정(USER_NOT_FOUND)이면 로그아웃한다', async () => {
     const seen = serveWithdrawal()
     server.use(http.post(WITHDRAWAL_URL, () => errorResponse(404, 'USER_NOT_FOUND', '없음')))
-    const { router } = await renderHistory()
+    const { router } = await renderAccount()
     const dialog = await openDialog()
     await userEvent.type(dialog.getByLabelText('현재 비밀번호'), 'oldpass12')
     await userEvent.click(dialog.getByRole('button', { name: '탈퇴하기' }))
@@ -112,7 +107,7 @@ describe('마이페이지 회원 탈퇴', () => {
 
   it('취소하면 요청을 보내지 않는다', async () => {
     const seen = serveWithdrawal()
-    await renderHistory()
+    await renderAccount()
     const dialog = await openDialog()
     await userEvent.type(dialog.getByLabelText('현재 비밀번호'), 'oldpass12')
     await userEvent.click(dialog.getByRole('button', { name: '취소' }))

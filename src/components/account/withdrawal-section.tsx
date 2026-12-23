@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 
 /**
- * 마이페이지 회원 탈퇴 (POST /api/v1/users/me/withdrawal, 5-1 문서 3-5).
+ * 계정 설정의 회원 탈퇴 (POST /api/v1/users/me/withdrawal, 5-1 문서 3-6).
  * 성공하면 토큰이 지워져 RequireAuth가 로그인 화면으로 보낸다.
  */
 export function WithdrawalSection({ user }: { user: UserResponse }) {

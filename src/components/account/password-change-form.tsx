@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { errorMessage, hasErrorCode } from '@/api/errors'
 import { changePassword } from '@/api/users'
 import { useAuth } from '@/auth/auth-context'
-import { AuthField } from '@/components/login/auth-field'
+import { PasswordField } from '@/components/login/auth-field'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 
@@ -16,7 +16,7 @@ function readField(form: FormData, name: Field): string {
 }
 
 /**
- * 마이페이지 비밀번호 변경 (PUT /api/v1/users/me/password, 5-1 문서 3-5).
+ * 계정 설정의 비밀번호 변경 (PUT /api/v1/users/me/password, 5-1 문서 3-6).
  * 성공하면 현재 기기를 포함해 모든 Refresh Token이 폐기되므로 로그아웃하고 로그인 화면으로 보낸다(RequireAuth).
  */
 export function PasswordChangeForm({ onCancel }: { onCancel: () => void }) {
@@ -72,7 +72,6 @@ export function PasswordChangeForm({ onCancel }: { onCancel: () => void }) {
     return {
       id: `password-${name}`,
       name,
-      type: 'password',
       error: fieldErrors[name],
       disabled: pending,
       required: true,
@@ -88,8 +87,8 @@ export function PasswordChangeForm({ onCancel }: { onCancel: () => void }) {
           <AlertDescription>{formError}</AlertDescription>
         </Alert>
       )}
-      <AuthField {...fieldProps('currentPassword')} label="현재 비밀번호" autoComplete="current-password" />
-      <AuthField
+      <PasswordField {...fieldProps('currentPassword')} label="현재 비밀번호" autoComplete="current-password" />
+      <PasswordField
         {...fieldProps('newPassword')}
         label="새 비밀번호"
         autoComplete="new-password"
@@ -97,7 +96,7 @@ export function PasswordChangeForm({ onCancel }: { onCancel: () => void }) {
         minLength={8}
         maxLength={64}
       />
-      <AuthField
+      <PasswordField
         {...fieldProps('newPasswordConfirm')}
         label="새 비밀번호 확인"
         autoComplete="new-password"

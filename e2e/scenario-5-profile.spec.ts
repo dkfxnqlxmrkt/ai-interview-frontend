@@ -1,7 +1,7 @@
-// 시나리오 5: 마이페이지(/history) 내 프로필 조회·수정과 소셜 연동 표시 (AIS-60, 값 삭제 AIS-66).
+// 시나리오 5: 계정 설정(/account) 내 프로필 조회·수정과 소셜 연동 표시 (AIS-60, 값 삭제 AIS-66).
 // LLM 결과와 무관해 태그 없이 모든 모드에서 돈다.
 // - 일반 가입 계정이라 소셜 연동은 "없음"으로 보인다. Google 연동 표시는 실제 OAuth를 돌릴 수 없어 단위 테스트
-//   (src/components/history/profile-section.test.tsx)로 검증한다.
+//   (src/components/account/profile-section.test.tsx)로 검증한다.
 // - 전화번호는 계정 사이에 유일해야 해서 실행마다 랜덤으로 만든다.
 import { randomInt } from 'node:crypto'
 import type { APIRequestContext } from '@playwright/test'
@@ -29,14 +29,14 @@ async function getMeApi(request: APIRequestContext, accessToken: string) {
   }
 }
 
-test.describe('마이페이지 내 프로필', () => {
+test.describe('계정 설정 내 프로필', () => {
   test('프로필을 수정하면 새로고침 뒤에도 바뀐 값이 보이고, 소셜 연동은 없음으로 표시된다', async ({
     authedPage: page,
     request,
     account,
     tokens,
   }) => {
-    await page.goto('/history')
+    await page.goto('/account')
     const profile = page.getByRole('region', { name: '내 프로필' })
     const details = profile.getByLabel('프로필 정보')
 
@@ -60,8 +60,11 @@ test.describe('마이페이지 내 프로필', () => {
     expect((await patch).status()).toBe(200)
     await expect(page.getByText('프로필을 저장했습니다.')).toBeVisible()
     await expect(details).toContainText(name)
-    // 인증 컨텍스트 갱신: 이력 머리말의 이름도 바뀐다
-    await expect(page.getByText(`${name}님이 진행한 모의 면접 기록입니다.`)).toBeVisible()
+    // 인증 컨텍스트 갱신: 사용자 메뉴의 이름도 바뀐다. 계정 설정은 이 메뉴로 들어온다 (AIS-90)
+    await page.getByRole('button', { name: '사용자 메뉴' }).click()
+    await expect(page.getByText(`로그인됨 · ${name}`)).toBeVisible()
+    await page.getByRole('menuitem', { name: '계정 설정' }).click()
+    await expect(page).toHaveURL(/\/account$/)
 
     // 새로고침(다시 조회)해도 바뀐 값이 보인다
     await page.reload()
@@ -86,7 +89,7 @@ test.describe('마이페이지 내 프로필', () => {
     })
     expect(registered.status()).toBe(200)
 
-    await page.goto('/history')
+    await page.goto('/account')
     const profile = page.getByRole('region', { name: '내 프로필' })
     const details = profile.getByLabel('프로필 정보')
     await expect(details).toContainText('남성')
@@ -127,7 +130,7 @@ test.describe('마이페이지 내 프로필', () => {
     })
     expect(response.status()).toBe(200)
 
-    await page.goto('/history')
+    await page.goto('/account')
     const profile = page.getByRole('region', { name: '내 프로필' })
     await profile.getByRole('button', { name: '수정' }).click()
     const phone = profile.getByLabel('전화번호')

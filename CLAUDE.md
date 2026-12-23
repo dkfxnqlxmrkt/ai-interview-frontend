@@ -8,7 +8,7 @@ AI 면접 시스템의 React 프론트엔드 레포지토리. 로그인 → 면�
 | --- | --- | --- |
 | 로그인·대기실 | AIS-24 (8-2) | Google OAuth 로그인(기존 계정 연결 비밀번호 확인), 가입 이메일 인증(AIS-84), 아이디 찾기·비밀번호 재설정(AIS-85), JWT 저장·갱신, `getUserMedia` 캠·마이크 점검, 직무·경력 선택 후 세션 생성 |
 | 실시간 면접 | AIS-25 (8-3) | `Web Speech API` 한국어 STT, 침묵 감지·타이머 자동 제출, 꼬리질문 배지, 카메라·마이크·음성 인식이 끊기면 다시 연결(타이머는 계속 흐름, 텍스트 입력은 관리자 전용) |
-| 리포트·이력 | AIS-26 (8-4) | SSE(`REPORT_READY`/`REPORT_FAILED`) 알림, 종합 코칭 리포트 대시보드, 재분석, 과거 면접 이력, 마이페이지 비밀번호 변경(AIS-85)·회원 탈퇴(AIS-87) |
+| 리포트·이력·계정 설정 | AIS-26 (8-4) | SSE(`REPORT_READY`/`REPORT_FAILED`) 알림, 종합 코칭 리포트 대시보드, 재분석, 과거 면접 이력(`/history`), 계정 설정(`/account`, AIS-90)의 프로필 수정·비밀번호 변경(AIS-85)·회원 탈퇴(AIS-87) |
 
 **API 계약(REST·SSE 요청·응답, 에러 코드, 세션 상태)은 [.claude/references/contracts.md](.claude/references/contracts.md)에 정리한다.** 코드를 쓰기 전에 해당 절을 읽는다. 원본은 Confluence AIS 스페이스(3-2 REST·SSE API, 5-1 화면 설계서)이며, 둘이 다르면 Confluence를 따르고 `/spec-sync`로 요약을 갱신한다. (파일이 아직 없으면 `/spec-sync`로 처음 만든다)
 
@@ -90,13 +90,13 @@ npm run test:e2e:real-stt        # 실제 Web Speech API 인식 (Google Chrome·
 index.html               # SPA 진입 HTML (메타·파비콘)
 src/
   main.tsx               # 라우터 생성, 폰트·전역 CSS 로드
-  routes.tsx             # 라우트 표 (/ → /login, /login, /oauth2/callback, /setup, /interview/:sessionId, /report/:sessionId, /history, * → /login)
+  routes.tsx             # 라우트 표 (/ → /login, /login, /oauth2/callback, /setup, /interview/:sessionId, /report/:sessionId, /history, /account, * → /login)
   root-layout.tsx        # 공통 레이아웃 (AuthProvider, NotificationProvider, 헤더, <Outlet/>, 토스트)
   index.css              # Tailwind·shadcn 테마 변수
   pages/                 # 라우트별 페이지 (<title> + 화면 컴포넌트 조합)
   components/
     ui/                  # shadcn/ui 생성 컴포넌트 (꼭 필요할 때만 수정)
-    login/ setup/ interview/ report/ history/   # 화면별 컴포넌트
+    login/ setup/ interview/ report/ history/ account/   # 화면별 컴포넌트
     site-header.tsx  media-preview.tsx  require-auth.tsx  session-notice.tsx
   api/                   # API 클라이언트(client.ts: 토큰·401 갱신), 타입, 에러, SSE 구독(notifications.ts)
   auth/                  # 토큰 저장소, AuthProvider

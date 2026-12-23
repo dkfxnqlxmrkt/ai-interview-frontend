@@ -19,8 +19,8 @@ import {
 
 const ME_PATH = '/api/v1/users/me'
 
-function renderHistory() {
-  const router = createMemoryRouter(routes, { initialEntries: ['/history'] })
+function renderAccount() {
+  const router = createMemoryRouter(routes, { initialEntries: ['/account'] })
   render(<RouterProvider router={router} />)
   return router
 }
@@ -34,18 +34,13 @@ async function findProfile() {
   return within(await screen.findByRole('region', { name: '내 프로필' }))
 }
 
-describe('마이페이지 내 프로필 (/history)', () => {
+describe('계정 설정 내 프로필 (/account)', () => {
   beforeEach(() => {
     signInAsUser()
-    server.use(
-      http.get(url('/api/v1/interviews/sessions'), () =>
-        HttpResponse.json({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }),
-      ),
-    )
   })
 
   it('프로필 정보를 보여주고, 소셜 연동이 없으면 안내 문구를 보여준다', async () => {
-    renderHistory()
+    renderAccount()
     const profile = await findProfile()
     const dl = await profile.findByLabelText('프로필 정보')
     expect(dl).toHaveTextContent('홍길동')
@@ -66,7 +61,7 @@ describe('마이페이지 내 프로필 (/history)', () => {
       gender: null,
       oauthConnections: [{ provider: 'GOOGLE', connectedAt: '2026-12-12T13:33:10.123456' }],
     })
-    renderHistory()
+    renderAccount()
     const profile = await findProfile()
     const list = await profile.findByRole('list', { name: '연동된 소셜 계정' })
     const item = within(list).getByRole('listitem')
@@ -87,7 +82,7 @@ describe('마이페이지 내 프로필 (/history)', () => {
         return HttpResponse.json({ ...meResponse, ...patchBody })
       }),
     )
-    renderHistory()
+    renderAccount()
     const profile = await findProfile()
     await user.click(await profile.findByRole('button', { name: '수정' }))
 
@@ -105,8 +100,8 @@ describe('마이페이지 내 프로필 (/history)', () => {
     expect(dl).toHaveTextContent('010-9999-8888')
     expect(dl).toHaveTextContent('여성')
     expect(patchBody).toEqual({ name: '김철수', phoneNumber: '010-9999-8888', gender: 'F' })
-    // 인증 컨텍스트도 갱신되어 이력 머리말의 이름이 바뀐다
-    expect(screen.getByText('김철수님이 진행한 모의 면접 기록입니다.')).toBeInTheDocument()
+    // 인증 컨텍스트도 갱신되어 헤더의 이름이 바뀐다
+    expect(within(screen.getByRole('banner')).getByText('김철수')).toBeInTheDocument()
     expect(await screen.findByText('프로필을 저장했습니다.')).toBeInTheDocument()
   })
 
@@ -119,7 +114,7 @@ describe('마이페이지 내 프로필 (/history)', () => {
         return HttpResponse.json(meResponse)
       }),
     )
-    renderHistory()
+    renderAccount()
     const profile = await findProfile()
     await user.click(await profile.findByRole('button', { name: '수정' }))
 
@@ -148,7 +143,7 @@ describe('마이페이지 내 프로필 (/history)', () => {
         return HttpResponse.json({ ...meResponse, ...patchBody })
       }),
     )
-    renderHistory()
+    renderAccount()
     const profile = await findProfile()
     await user.click(await profile.findByRole('button', { name: '수정' }))
 
@@ -172,7 +167,7 @@ describe('마이페이지 내 프로필 (/history)', () => {
         return HttpResponse.json({ ...meResponse, phoneNumber: null, birthDate: null, gender: null, ...patchBody })
       }),
     )
-    renderHistory()
+    renderAccount()
     const profile = await findProfile()
     await user.click(await profile.findByRole('button', { name: '수정' }))
     await user.type(profile.getByLabelText('이름'), '2')
@@ -191,7 +186,7 @@ describe('마이페이지 내 프로필 (/history)', () => {
         ]),
       ),
     )
-    renderHistory()
+    renderAccount()
     const profile = await findProfile()
     await user.click(await profile.findByRole('button', { name: '수정' }))
     const birth = profile.getByLabelText('생년월일')
@@ -209,7 +204,7 @@ describe('마이페이지 내 프로필 (/history)', () => {
     server.use(
       http.patch(url(ME_PATH), () => errorResponse(409, 'DUPLICATE_PHONE_NUMBER', '이미 사용 중인 전화번호입니다.')),
     )
-    renderHistory()
+    renderAccount()
     const profile = await findProfile()
     await user.click(await profile.findByRole('button', { name: '수정' }))
     const phone = profile.getByLabelText('전화번호')
@@ -224,7 +219,7 @@ describe('마이페이지 내 프로필 (/history)', () => {
   it('서버 장애(503)면 폼 상단에 재시도 안내를 보여준다', async () => {
     const user = userEvent.setup()
     server.use(http.patch(url(ME_PATH), () => errorResponse(503, 'INTERNAL_ERROR')))
-    renderHistory()
+    renderAccount()
     const profile = await findProfile()
     await user.click(await profile.findByRole('button', { name: '수정' }))
     await user.type(profile.getByLabelText('이름'), '2')
@@ -243,7 +238,7 @@ describe('마이페이지 내 프로필 (/history)', () => {
         return HttpResponse.json(meResponse)
       }),
     )
-    renderHistory()
+    renderAccount()
     const profile = await findProfile()
     await user.click(await profile.findByRole('button', { name: '수정' }))
     await user.click(profile.getByRole('button', { name: '저장' }))
@@ -267,7 +262,7 @@ describe('마이페이지 내 프로필 (/history)', () => {
         return calls === 2 ? errorResponse(500, 'INTERNAL_ERROR') : HttpResponse.json(meResponse)
       }),
     )
-    renderHistory()
+    renderAccount()
     const profile = await findProfile()
     expect(await profile.findByText('프로필을 불러오지 못했습니다')).toBeInTheDocument()
     await user.click(profile.getByRole('button', { name: '다시 시도' }))
@@ -275,14 +270,9 @@ describe('마이페이지 내 프로필 (/history)', () => {
   })
 })
 
-describe('마이페이지 비밀번호 변경', () => {
+describe('계정 설정 비밀번호 변경', () => {
   beforeEach(() => {
     signInAsUser()
-    server.use(
-      http.get(url('/api/v1/interviews/sessions'), () =>
-        HttpResponse.json({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }),
-      ),
-    )
   })
 
   async function openPasswordChange() {
@@ -300,7 +290,7 @@ describe('마이페이지 비밀번호 변경', () => {
 
   it('Google로만 가입한 계정(hasPassword false)에는 비밀번호 변경 메뉴가 없다', async () => {
     serveMe({ ...meResponse, hasPassword: false })
-    renderHistory()
+    renderAccount()
     const profile = await findProfile()
     expect(await profile.findByRole('button', { name: '수정' })).toBeInTheDocument()
     expect(profile.queryByRole('button', { name: '비밀번호 변경' })).not.toBeInTheDocument()
@@ -316,7 +306,7 @@ describe('마이페이지 비밀번호 변경', () => {
       }),
       http.post(url('/api/v1/auth/logout'), () => new HttpResponse(null, { status: 204 })),
     )
-    const router = renderHistory()
+    const router = renderAccount()
     await vi.waitFor(() => expect(sse.connections).toHaveLength(1))
     // 열린 목 스트림을 로그아웃이 끊으면 undici가 테스트 밖 예외를 낸다. 미리 닫아 둔다 (재연결 전에 로그아웃된다)
     sse.latest().close()
@@ -334,7 +324,7 @@ describe('마이페이지 비밀번호 변경', () => {
         errorResponse(400, 'INVALID_CURRENT_PASSWORD', '현재 비밀번호가 틀렸습니다'),
       ),
     )
-    const router = renderHistory()
+    const router = renderAccount()
     const form = await openPasswordChange()
     // 토큰 재발급을 타지 않는다 (복구용 refresh 뒤에 감시한다)
     server.use(
@@ -346,13 +336,13 @@ describe('마이페이지 비밀번호 변경', () => {
     await fill(form)
     expect(await form.findByText('현재 비밀번호가 올바르지 않습니다.')).toBeInTheDocument()
     expect(refreshed).toBe(false)
-    expect(router.state.location.pathname).toBe('/history')
+    expect(router.state.location.pathname).toBe('/account')
     expect(getAccessToken()).not.toBeNull()
   })
 
   it('ACCOUNT_LOCKED·PASSWORD_NOT_SET을 안내한다', async () => {
     server.use(http.put(url('/api/v1/users/me/password'), () => errorResponse(423, 'ACCOUNT_LOCKED', '잠김')))
-    renderHistory()
+    renderAccount()
     const form = await openPasswordChange()
     await fill(form)
     expect(await form.findByText(/계정이 30분 동안 잠겼습니다/)).toBeInTheDocument()
@@ -363,7 +353,7 @@ describe('마이페이지 비밀번호 변경', () => {
   })
 
   it('새 비밀번호 확인이 다르면 보내지 않는다', async () => {
-    renderHistory()
+    renderAccount()
     const form = await openPasswordChange()
     await fill(form, 'oldpass12', 'newpass12', 'newpass13')
     expect(await form.findByText('새 비밀번호가 일치하지 않습니다.')).toBeInTheDocument()
