@@ -179,6 +179,120 @@ describe('AuthProvider', () => {
     expect(isLogoutPending()).toBe(false)
   })
 
+  describe('다른 탭의 로그인 (5-1 3-1)', () => {
+    const CHANNEL = 'ai-interview.auth'
+
+    /** 다른 탭이 로그인해 쿠키가 바뀐 상황: 이후 refresh·me는 그 계정으로 답한다 */
+    function loginElsewhere(user: typeof meResponse) {
+      server.use(
+        http.post(url('/api/v1/auth/refresh'), () => HttpResponse.json(tokenResponse(2))),
+        http.get(url('/api/v1/users/me'), () => HttpResponse.json(user)),
+      )
+      const otherTab = new BroadcastChannel(CHANNEL)
+      otherTab.postMessage({ type: 'login' })
+      otherTab.close()
+    }
+
+    it('로그인 화면에 있던 탭은 쿠키로 토큰을 받아 authenticated가 된다', async () => {
+      renderProvider()
+      await screen.findByText('상태: unauthenticated')
+      loginElsewhere(meResponse)
+      expect(await screen.findByText('상태: authenticated')).toBeInTheDocument()
+      expect(screen.getByText('사용자: 홍길동')).toBeInTheDocument()
+      expect(getAccessToken()).toBe('access-2')
+    })
+
+    it('다른 계정으로 바뀌면 사용자를 바꾸고 이전 사용자의 답변 보관을 지운다', async () => {
+      server.use(
+        http.post(url('/api/v1/auth/refresh'), () => HttpResponse.json(tokenResponse(1))),
+        http.get(url('/api/v1/users/me'), () => HttpResponse.json(meResponse)),
+      )
+      renderProvider()
+      await screen.findByText('사용자: 홍길동')
+      saveAnswerDraft(42, 100, '답변')
+      loginElsewhere({ ...meResponse, userId: 2, name: '김철수' })
+      expect(await screen.findByText('사용자: 김철수')).toBeInTheDocument()
+      expect(loadAnswerDraft(42, 100)).toBe('')
+    })
+
+    it('같은 계정이면 답변 보관을 그대로 둔다', async () => {
+      server.use(
+        http.post(url('/api/v1/auth/refresh'), () => HttpResponse.json(tokenResponse(1))),
+        http.get(url('/api/v1/users/me'), () => HttpResponse.json(meResponse)),
+      )
+      renderProvider()
+      await screen.findByText('상태: authenticated')
+      saveAnswerDraft(42, 100, '답변')
+      loginElsewhere(meResponse)
+      await waitFor(() => expect(getAccessToken()).toBe('access-2'))
+      expect(screen.getByText('상태: authenticated')).toBeInTheDocument()
+      expect(loadAnswerDraft(42, 100)).toBe('답변')
+    })
+
+    it('다시 받는 사이 로그아웃하면 늦은 응답으로 로그인 상태를 되살리지 않는다', async () => {
+      let releaseMe: () => void = () => undefined
+      renderProvider()
+      await screen.findByText('상태: unauthenticated')
+      server.use(
+        http.post(url('/api/v1/auth/refresh'), () => HttpResponse.json(tokenResponse(2))),
+        http.get(url('/api/v1/users/me'), async () => {
+          await new Promise<void>((resolve) => (releaseMe = resolve))
+          return HttpResponse.json(meResponse)
+        }),
+      )
+      const otherTab = new BroadcastChannel(CHANNEL)
+      otherTab.postMessage({ type: 'login' })
+      otherTab.close()
+      await waitFor(() => expect(getAccessToken()).toBe('access-2'))
+      act(() => clearTokens('logout'))
+      releaseMe()
+      await new Promise((r) => setTimeout(r, 50))
+      expect(screen.getByText('상태: unauthenticated')).toBeInTheDocument()
+    })
+
+    it('다시 받기가 거절되면(401) unauthenticated가 된다', async () => {
+      server.use(
+        http.post(url('/api/v1/auth/refresh'), () => HttpResponse.json(tokenResponse(1))),
+        http.get(url('/api/v1/users/me'), () => HttpResponse.json(meResponse)),
+      )
+      renderProvider()
+      await screen.findByText('상태: authenticated')
+      server.use(http.post(url('/api/v1/auth/refresh'), () => errorResponse(401, 'INVALID_TOKEN')))
+      const otherTab = new BroadcastChannel(CHANNEL)
+      otherTab.postMessage({ type: 'login' })
+      otherTab.close()
+      expect(await screen.findByText('상태: unauthenticated')).toBeInTheDocument()
+    })
+
+    it('로그인한 탭은 다른 탭에 알리고 자기 알림은 받지 않는다', async () => {
+      server.use(
+        http.post(url('/api/v1/auth/login'), () => HttpResponse.json(tokenResponse(1))),
+        http.get(url('/api/v1/users/me'), () => HttpResponse.json(meResponse)),
+      )
+      let refreshes = 0
+      server.use(
+        http.post(url('/api/v1/auth/refresh'), () => {
+          refreshes++
+          return errorResponse(401, 'INVALID_TOKEN')
+        }),
+      )
+      renderProvider()
+      await screen.findByText('상태: unauthenticated')
+      const otherTab = new BroadcastChannel(CHANNEL)
+      const received = new Promise((resolve) =>
+        otherTab.addEventListener('message', (e) => resolve(e.data), { once: true }),
+      )
+      try {
+        await act(() => login({ loginId: 'tester', password: 'password1!' }))
+        expect(await received).toEqual({ type: 'login' })
+        expect(getAccessToken()).toBe('access-1')
+        expect(refreshes).toBe(1)
+      } finally {
+        otherTab.close()
+      }
+    })
+  })
+
   describe('signup', () => {
     const request: SignupRequest = {
       loginId: 'newuser',

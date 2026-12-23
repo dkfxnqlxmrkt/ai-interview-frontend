@@ -11,6 +11,9 @@ export const LEGACY_REFRESH_TOKEN_KEY = 'ai-interview.refreshToken'
 /** BroadcastChannel이 없을 때 다른 탭에 로그아웃을 알리는 localStorage 신호 키 (값은 시각, 토큰 아님) */
 export const LOGOUT_SIGNAL_KEY = 'ai-interview.logout'
 
+/** BroadcastChannel이 없을 때 다른 탭에 로그인 성공을 알리는 localStorage 신호 키 (값은 시각, 토큰 아님) */
+export const LOGIN_SIGNAL_KEY = 'ai-interview.login'
+
 /** 서버 로그아웃이 실패해 쿠키가 남았을 수 있다는 표시 (값은 토큰이 아님). 있으면 시작할 때 복구 대신 로그아웃을 다시 한다 */
 export const LOGOUT_PENDING_KEY = 'ai-interview.logout-pending'
 
@@ -21,8 +24,10 @@ const AUTH_CHANNEL_NAME = 'ai-interview.auth'
  * - updated: 로그인·재발급으로 새 토큰 저장
  * - cleared: 토큰 삭제. reason이 expired면 갱신 실패(세션 만료), logout이면 사용자가 로그아웃(비밀번호 변경 포함),
  *   external이면 다른 탭에서 로그아웃
+ * - external-login: 다른 탭이 로그인했다(다른 계정일 수 있음). Access Token은 이미 버렸으니 쿠키로 다시 받는다
  */
-export type TokenEvent = { type: 'updated' } | { type: 'cleared'; reason: TokenClearReason }
+export type TokenEvent =
+  { type: 'updated' } | { type: 'cleared'; reason: TokenClearReason } | { type: 'external-login' }
 
 export type TokenClearReason = 'expired' | 'logout' | 'external'
 
@@ -93,31 +98,47 @@ function dropAccessToken(reason: TokenClearReason) {
 /** Access Token을 지우고 구독자에게 알린다. 로그아웃이면 다른 탭에도 알린다(쿠키는 브라우저 공용이라 그 탭도 끝났다). */
 export function clearTokens(reason: TokenClearReason) {
   dropAccessToken(reason)
-  if (reason === 'logout') broadcastLogout()
+  if (reason === 'logout') broadcast('logout')
 }
 
-function broadcastLogout() {
+/** 로그인 성공(로그인·코드 교환·연결 확인)을 다른 탭에 알린다. 쿠키가 바뀌었으니 그 탭도 다시 받아야 한다 (5-1 3-1) */
+export function announceLogin() {
+  broadcast('login')
+}
+
+function broadcast(type: 'logout' | 'login') {
   if (typeof BroadcastChannel === 'function') {
     // 구독 중이 아니어도 다른 탭이 듣는 채널로 보낸다 (보낸 채널은 자기 메시지를 받지 않는다)
     const sender = channel ?? new BroadcastChannel(AUTH_CHANNEL_NAME)
-    sender.postMessage({ type: 'logout' })
+    sender.postMessage({ type })
     if (sender !== channel) sender.close()
     return
   }
   try {
     // 값이 바뀌어야 다른 탭에 storage 이벤트가 가므로 시각을 쓴다
-    window.localStorage.setItem(LOGOUT_SIGNAL_KEY, String(Date.now()))
+    window.localStorage.setItem(type === 'logout' ? LOGOUT_SIGNAL_KEY : LOGIN_SIGNAL_KEY, String(Date.now()))
   } catch {
     // 저장소를 쓸 수 없으면 다른 탭은 다음 요청의 401로 알게 된다
   }
 }
 
+/** 다른 탭의 로그인: 이 탭의 Access Token(이전 계정일 수 있음)을 버린다. 세대는 그대로 둔다(로그아웃이 아니다) */
+function receiveLogin() {
+  accessToken = null
+  accessTokenExpiresAt = null
+  emit({ type: 'external-login' })
+}
+
 function handleChannelMessage(event: MessageEvent) {
-  if ((event.data as { type?: unknown } | null)?.type === 'logout') dropAccessToken('external')
+  const type = (event.data as { type?: unknown } | null)?.type
+  if (type === 'logout') dropAccessToken('external')
+  else if (type === 'login') receiveLogin()
 }
 
 function handleStorage(event: StorageEvent) {
-  if (event.key === LOGOUT_SIGNAL_KEY && event.newValue !== null) dropAccessToken('external')
+  if (event.newValue === null) return
+  if (event.key === LOGOUT_SIGNAL_KEY) dropAccessToken('external')
+  else if (event.key === LOGIN_SIGNAL_KEY) receiveLogin()
 }
 
 /** 이전 버전이 저장소에 남긴 Refresh Token을 지운다 (값은 쓰지 않는다) */

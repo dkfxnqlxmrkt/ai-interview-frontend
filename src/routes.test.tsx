@@ -6,6 +6,7 @@ import {
   errorResponse,
   http,
   HttpResponse,
+  meResponse,
   server,
   sessionDetail,
   signInAsUser,
@@ -75,6 +76,30 @@ describe('라우트 (인증됨)', () => {
     const router = renderAt(path)
     await waitFor(() => expect(document.title).toBe(title))
     expect(router.state.location.pathname).toBe(path.split('?')[0])
+  })
+
+  it('다른 탭에서 다른 계정으로 로그인하면 같은 경로의 화면을 다시 마운트해 그 계정 데이터로 다시 불러온다', async () => {
+    signInAsUser()
+    // 다시 마운트·재구독으로 열린 SSE 스트림이 끊기면 undici가 테스트 밖에서 단언 오류를 낸다. 이 테스트는 SSE를 보지 않는다
+    server.use(http.get(url('/api/v1/notifications/subscribe'), () => HttpResponse.error()))
+    const listRequests: string[] = []
+    server.events.on('request:start', ({ request }) => {
+      if (new URL(request.url).pathname === '/api/v1/interviews/sessions')
+        listRequests.push(request.headers.get('Authorization') ?? '')
+    })
+    const router = renderAt('/history')
+    await waitFor(() => expect(listRequests).toEqual(['Bearer access-1']))
+
+    server.use(
+      http.post(url('/api/v1/auth/refresh'), () => HttpResponse.json(tokenResponse(2))),
+      http.get(url('/api/v1/users/me'), () => HttpResponse.json({ ...meResponse, userId: 2, name: '김철수' })),
+    )
+    const otherTab = new BroadcastChannel('ai-interview.auth')
+    otherTab.postMessage({ type: 'login' })
+    otherTab.close()
+    await waitFor(() => expect(listRequests).toEqual(['Bearer access-1', 'Bearer access-2']))
+    expect(router.state.location.pathname).toBe('/history')
+    server.events.removeAllListeners()
   })
 
   it('인증 상태에서 /login에 가면 /setup으로 보낸다', async () => {

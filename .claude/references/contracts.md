@@ -77,7 +77,7 @@ Set-Cookie: ais_refresh_token=...; Path=/api/v1/auth; HttpOnly; SameSite=Strict;
 - **재사용 유예:** 교체된 직전 토큰이 10초 안에 다시 오면 재사용으로 보지 않는다(겹침 1회). 탭 간 갱신은 Web Locks로 한 번에 하나씩 한다.
 - **재사용 탐지:** 이미 폐기된 Refresh Token으로 재발급을 요청하면 서버가 탈취로 보고 해당 사용자의 Refresh Token을 **모두** 폐기한다 → 다시 로그인해야 함. 따라서 동시에 여러 요청이 401을 받아도 **refresh는 한 번만** 호출하고 나머지는 그 결과를 기다리게 한다(단일 비행 처리).
 - 인터셉터 흐름: `401 INVALID_TOKEN` → refresh 1회 → 원 요청 재시도. refresh가 `401`이면 토큰을 지우고 `/login`으로 보낸다. (미사용 만료·최대 기한 경과도 `401 INVALID_TOKEN`)
-- **로그인 상태 유지(AIS-86):** 로그인·코드 교환·연결 확인 요청에 `rememberMe`(Boolean, 선택, 생략 시 `false`). 체크하면 `Max-Age` 쿠키(최대 기한까지), 아니면 세션 쿠키(브라우저를 닫으면 사라짐). 쿠키는 브라우저 단위라 모든 탭이 같은 로그인 상태다. 시작할 때 `/refresh`를 한 번 시도하고 `401`이면 로그아웃 상태. 로그아웃·비밀번호 변경은 `BroadcastChannel`(없으면 `localStorage` 신호 키)로 다른 탭에 알린다. 이전 버전의 `localStorage` 키 `ai-interview.refreshToken`은 시작할 때 지운다. Google 로그인은 리다이렉트 전에 선택값을 `sessionStorage`에 보관했다가 `/oauth2/token`·`/oauth2/link`에 보낸다.
+- **로그인 상태 유지(AIS-86):** 로그인·코드 교환·연결 확인 요청에 `rememberMe`(Boolean, 선택, 생략 시 `false`). 체크하면 `Max-Age` 쿠키(최대 기한까지), 아니면 세션 쿠키(브라우저를 닫으면 사라짐). 쿠키는 브라우저 단위라 모든 탭이 같은 로그인 상태다. 시작할 때 `/refresh`를 한 번 시도하고 `401`이면 로그아웃 상태. 로그아웃·비밀번호 변경·로그인 성공은 `BroadcastChannel`(없으면 `localStorage` 신호 키)로 다른 탭에 알린다. 로그인 성공을 받은 탭은 Access Token을 버리고 `/refresh`(Web Locks)로 다시 받아 `GET /users/me`를 다시 부른다. 다른 계정이면 모든 탭이 그 계정이 된다(5-1 v13 3-1). 이전 버전의 `localStorage` 키 `ai-interview.refreshToken`은 시작할 때 지운다. Google 로그인은 리다이렉트 전에 선택값을 `sessionStorage`에 보관했다가 `/oauth2/token`·`/oauth2/link`에 보낸다.
 
 ### 1-3. 공통 에러 응답 (3-2 문서 1-3)
 
