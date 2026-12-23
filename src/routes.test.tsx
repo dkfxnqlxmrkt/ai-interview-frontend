@@ -44,7 +44,7 @@ describe('라우트 (미인증)', () => {
     await waitFor(() => expect(router.state.location.search).toBe('?error=OAUTH2_LOGIN_FAILED'))
   })
 
-  it.each(['/setup', '/interview/1', '/report/1?status=FAILED', '/history'])(
+  it.each(['/setup', '/interview/1', '/report/1?status=FAILED', '/history', '/account'])(
     '보호 라우트 %s는 인증이 없으면 /login으로 보낸다',
     async (path) => {
       const router = renderAt(path)
@@ -70,6 +70,7 @@ describe('라우트 (인증됨)', () => {
     ['/setup', '면접 설정 및 장비 점검 | ai-interview'],
     ['/interview/1', '모의 면접 진행 중 | ai-interview'],
     ['/history', '내 면접 이력 | ai-interview'],
+    ['/account', '계정 설정 | ai-interview'],
     ['/report/1?status=FAILED', '면접 결과 리포트 | ai-interview'],
   ])('%s 화면을 렌더링하고 문서 제목을 설정한다', async (path, title) => {
     signInAsUser()

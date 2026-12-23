@@ -51,6 +51,7 @@ async function fillSignup(loginId = 'tester') {
   await userEvent.type(screen.getByLabelText('이름'), '홍길동')
   await userEvent.type(screen.getByLabelText('아이디'), loginId)
   await userEvent.type(screen.getByLabelText('비밀번호'), 'password1!')
+  await userEvent.type(screen.getByLabelText('비밀번호 확인'), 'password1!')
 }
 
 describe('로그인 폼', () => {
@@ -206,6 +207,77 @@ describe('로그인 폼', () => {
     expect(password).toHaveAttribute('placeholder', '8~64자')
     expect(password).toHaveAttribute('minLength', '8')
     expect(password).toHaveAttribute('maxLength', '64')
+  })
+
+  it('비밀번호는 숨긴 채로 시작하고, 버튼으로 보이거나 숨겨도 폼을 제출하지 않는다', async () => {
+    let requests = 0
+    server.use(
+      http.post(url('/api/v1/auth/login'), () => {
+        requests++
+        return errorResponse(401, 'INVALID_CREDENTIALS')
+      }),
+    )
+    renderLogin()
+    await userEvent.type(await screen.findByLabelText('아이디'), 'tester')
+    const password = screen.getByLabelText('비밀번호')
+    await userEvent.type(password, 'password1!')
+    expect(password).toHaveAttribute('type', 'password')
+
+    // 키보드: 입력란 다음 Tab이 보이기 버튼이다
+    await userEvent.tab()
+    expect(screen.getByRole('button', { name: '비밀번호 보이기' })).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    expect(password).toHaveAttribute('type', 'text')
+    expect(password).toHaveValue('password1!')
+
+    await userEvent.click(screen.getByRole('button', { name: '비밀번호 숨기기' }))
+    expect(password).toHaveAttribute('type', 'password')
+    expect(requests).toBe(0)
+  })
+
+  it('가입 비밀번호 확인이 다르면 입력란 아래에 안내하고 가입 버튼을 끈다', async () => {
+    renderLogin()
+    await openSignup()
+    await fillSignup()
+    await verifyEmail()
+    const signupButton = screen.getByRole('button', { name: '가입하기' })
+    expect(signupButton).toBeEnabled()
+
+    const confirm = screen.getByLabelText('비밀번호 확인')
+    await userEvent.type(confirm, 'x')
+    expect(confirm).toHaveAccessibleDescription('비밀번호가 일치하지 않습니다.')
+    expect(signupButton).toBeDisabled()
+
+    // 비밀번호 쪽을 고쳐 같아져도 풀린다
+    await userEvent.type(screen.getByLabelText('비밀번호'), 'x')
+    expect(screen.queryByText('비밀번호가 일치하지 않습니다.')).not.toBeInTheDocument()
+    expect(signupButton).toBeEnabled()
+  })
+
+  it('가입 비밀번호 확인이 비어 있으면 가입 요청을 보내지 않는다', async () => {
+    let requests = 0
+    server.use(
+      http.post(url('/api/v1/auth/signup'), () => {
+        requests++
+        return HttpResponse.json({ userId: 7 }, { status: 201 })
+      }),
+    )
+    renderLogin()
+    await openSignup()
+    await fillSignup()
+    await verifyEmail()
+    await userEvent.clear(screen.getByLabelText('비밀번호 확인'))
+    await userEvent.click(screen.getByRole('button', { name: '가입하기' }))
+    expect(screen.getByLabelText('비밀번호 확인')).toBeInvalid()
+    expect(requests).toBe(0)
+  })
+
+  it('회원가입 탭에서도 로그인 상태 유지 선택과 Google 로그인을 쓸 수 있다', async () => {
+    renderLogin()
+    await userEvent.click(await screen.findByRole('checkbox', { name: '로그인 상태 유지' }))
+    await openSignup()
+    expect(screen.getByRole('checkbox', { name: '로그인 상태 유지' })).toBeChecked()
+    expect(screen.getByRole('button', { name: 'Google로 계속하기' })).toBeEnabled()
   })
 
   it('Google 로그인 버튼은 OAuth 시작 주소로 이동한다', async () => {

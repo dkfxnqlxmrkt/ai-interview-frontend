@@ -163,14 +163,13 @@ export function SetupView() {
                     disabled={starting}
                     onClick={() => setExperience(value)}
                     className={cn(
-                      'flex flex-col items-center rounded-lg py-2.5 text-sm font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-60',
+                      'rounded-lg py-2.5 text-sm font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-60',
                       experience === value
                         ? 'bg-card text-foreground shadow-sm'
                         : 'text-muted-foreground hover:text-foreground',
                     )}
                   >
                     {EXPERIENCE_LABEL[value]}
-                    <span className="font-mono text-[10px] tracking-wider text-muted-foreground">{value}</span>
                   </button>
                 ))}
               </div>

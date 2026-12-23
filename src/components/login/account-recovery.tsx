@@ -12,7 +12,7 @@ import { errorMessage, hasErrorCode } from '@/api/errors'
 import type { LoginIdRecoveryResponse } from '@/api/types'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { AuthField } from '@/components/login/auth-field'
+import { AuthField, PasswordField } from '@/components/login/auth-field'
 import { EmailVerification } from '@/components/login/email-verification'
 
 const noop = () => {}
@@ -177,11 +177,10 @@ export function PasswordResetForm({ initialLoginId, onDone }: PasswordResetFormP
       />
       {verified !== null && (
         <>
-          <AuthField
+          <PasswordField
             id="reset-newPassword"
             name="newPassword"
             label="새 비밀번호"
-            type="password"
             autoComplete="new-password"
             placeholder="8~64자"
             minLength={8}
@@ -190,11 +189,10 @@ export function PasswordResetForm({ initialLoginId, onDone }: PasswordResetFormP
             disabled={pending}
             required
           />
-          <AuthField
+          <PasswordField
             id="reset-newPasswordConfirm"
             name="newPasswordConfirm"
             label="새 비밀번호 확인"
-            type="password"
             autoComplete="new-password"
             placeholder="한 번 더 입력하세요"
             minLength={8}

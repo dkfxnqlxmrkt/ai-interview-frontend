@@ -1,5 +1,5 @@
 // 시나리오 9 (모든 모드, AIS-85): 아이디 찾기, 비밀번호 재설정 후 새 비밀번호로 로그인,
-// 마이페이지 비밀번호 변경 후 다시 로그인. 코드는 Mailpit에서 제목으로 골라 읽는다(같은 주소에 가입 메일이 먼저 와 있다)
+// 계정 설정 비밀번호 변경 후 다시 로그인. 코드는 Mailpit에서 제목으로 골라 읽는다(같은 주소에 가입 메일이 먼저 와 있다)
 import { randomBytes } from 'node:crypto'
 import { expect, test } from './fixtures'
 import { API_BASE_URL, login, REFRESH_COOKIE_NAME } from './support/api'
@@ -61,7 +61,7 @@ test('비밀번호 찾기: 메일 코드로 확인하고 새 비밀번호를 정
   await page.waitForURL('**/setup')
 })
 
-test('마이페이지 비밀번호 변경: 바꾸면 로그아웃되고 새 비밀번호로 다시 로그인한다', async ({
+test('계정 설정 비밀번호 변경: 바꾸면 로그아웃되고 새 비밀번호로 다시 로그인한다', async ({
   authedPage: page,
   request,
   account,
@@ -69,7 +69,7 @@ test('마이페이지 비밀번호 변경: 바꾸면 로그아웃되고 새 비�
   const password = newPassword()
   // 다른 기기의 로그인 (authedPage의 토큰은 앱이 회전시키므로 따로 받는다)
   const otherDevice = await login(request, account)
-  await page.goto('/history')
+  await page.goto('/account')
   await page.getByRole('button', { name: '비밀번호 변경' }).click()
   const form = page.getByRole('form', { name: '비밀번호 변경' })
   await form.getByLabel('현재 비밀번호', { exact: true }).fill(account.password)
@@ -91,6 +91,6 @@ test('마이페이지 비밀번호 변경: 바꾸면 로그아웃되고 새 비�
   await page.getByLabel('아이디').fill(account.loginId)
   await page.getByLabel('비밀번호', { exact: true }).fill(password)
   await page.getByRole('button', { name: '로그인', exact: true }).click()
-  // 가려던 마이페이지로 돌아온다
-  await page.waitForURL('**/history')
+  // 가려던 계정 설정으로 돌아온다
+  await page.waitForURL('**/account')
 })

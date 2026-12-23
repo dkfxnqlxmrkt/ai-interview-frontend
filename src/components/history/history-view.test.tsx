@@ -44,6 +44,15 @@ describe('면접 이력 (/history)', () => {
     signInAsUser()
   })
 
+  it('계정 설정으로 옮긴 프로필·비밀번호 변경·회원 탈퇴를 보여주지 않는다', async () => {
+    server.use(http.get(url(LIST_PATH), () => page([])))
+    renderHistory()
+    expect(await screen.findByText('아직 진행한 면접이 없어요')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: '내 프로필' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '비밀번호 변경' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '회원 탈퇴' })).not.toBeInTheDocument()
+  })
+
   it('이력을 응시일·직무·경력·상태 배지·종합 점수로 보여주고 리포트로 연결한다', async () => {
     const requested: string[] = []
     server.use(

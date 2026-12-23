@@ -1,4 +1,4 @@
-// 시나리오 10 (모든 모드, AIS-87): 마이페이지 회원 탈퇴 → 다른 탭까지 로그아웃 → 로그인 불가 → 같은 아이디·이메일로 재가입
+// 시나리오 10 (모든 모드, AIS-87): 계정 설정 회원 탈퇴 → 다른 탭까지 로그아웃 → 로그인 불가 → 같은 아이디·이메일로 재가입
 import { expect, test } from './fixtures'
 import { API_BASE_URL, login, signup } from './support/api'
 
@@ -7,10 +7,10 @@ test('회원 탈퇴: 비밀번호를 확인하고 탈퇴하면 로그인할 수 
   request,
   account,
 }) => {
-  await page.goto('/history')
+  await page.goto('/account')
   await expect(page.getByRole('button', { name: '회원 탈퇴' })).toBeVisible()
   const otherTab = await page.context().newPage()
-  await otherTab.goto('/history')
+  await otherTab.goto('/account')
   await expect(otherTab.getByRole('button', { name: '회원 탈퇴' })).toBeVisible()
 
   await page.getByRole('button', { name: '회원 탈퇴' }).click()

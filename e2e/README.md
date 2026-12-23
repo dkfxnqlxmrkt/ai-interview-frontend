@@ -95,11 +95,11 @@ fake·outage 모드는 질문이 고정 문장이거나 지식 베이스 본질�
 | `scenario-2-interview-loop.spec.ts` | (`@fake`) 발화 → 침묵 카운트다운 → 자동 제출 202 → Q2 꼬리 질문 배지(필수) → `maxQuestions` → 마지막 202 뒤 `finish` → `/report/:id` → 트랙·STT 정리 → 문항 `analysisStatus` `COMPLETED`·세션 `COMPLETED` → SSE `REPORT_READY` 알림·리포트 대시보드. 두 번째 테스트: 종료 확인창 포커스·Esc 취소 → 모든 문항을 빈 답변 확인창으로 넘김 → `finish` 202 `NO_ANSWER` → 리포트 화면·이력에 `답변이 없어 종료됨` |
 | `scenario-3-llm-outage.spec.ts` | (`@outage`) 같은 면접 루프에서 모든 문항이 MAIN(꼬리 질문 차례에 배지 없음) → 종료 → 세션 `FAILED`(폴링 한도 120초)·문항 `FAILED` → SSE `REPORT_FAILED` 알림·실패 안내 → 재분석 → `ANALYZING` |
 | `scenario-4-history-notifications.spec.ts` | 이력·리포트 접근·알림 (아래 "이력·알림 검사") |
-| `scenario-5-profile.spec.ts` | (모든 모드) 마이페이지 내 프로필 조회·수정·중복 전화번호 (아래 "프로필 검사") |
+| `scenario-5-profile.spec.ts` | (모든 모드) 계정 설정(`/account`) 내 프로필 조회·수정·중복 전화번호 (아래 "프로필 검사") |
 | `scenario-6-voice-only.spec.ts` | (`@fake`) 일반 사용자: 텍스트 입력 없음, 음성 인식 막힘 → 시간은 계속 흐름 → 다시 연결 → 인식 내용 유지 / 카메라 끊김 → 다시 연결 → 미리보기 복구, 음성 인식 유지 / 미지원 브라우저의 대기실 차단 / 관리자(`/users/me` 응답의 `role`만 `ROLE_ADMIN`으로 바꿈): 미지원 브라우저에서 시작해 텍스트로 답변 제출 |
-| `scenario-8-signup-email.spec.ts` | (모든 모드, AIS-84) 화면 회원가입: 인증 코드 받기 → 재발송 60초 표시 → 틀린 코드 안내 → Mailpit 코드로 확인 → 가입 → `/setup` / 이미 가입된 이메일은 로그인 탭 안내 / `/oauth2/callback?linkToken=`: 없는 토큰은 실제 backend `401 INVALID_OAUTH2_LINK_TOKEN` → 로그인 화면 안내, 연결 성공은 `oauth2/link` 응답만 이 계정의 실제 토큰으로 바꿔 `/setup`까지 (Google 실제 로그인은 사람 확인) |
-| `scenario-9-account-recovery.spec.ts` | (모든 모드, AIS-85) 아이디 찾기: 코드 받기(가입 여부를 단정하지 않는 안내) → Mailpit 코드(제목 `[AI 면접] 아이디 찾기 인증 코드`) → 아이디 표시 → 로그인 탭에 채움 / 비밀번호 찾기: 아이디·이메일 → 코드(`[AI 면접] 비밀번호 재설정 인증 코드`) → 새 비밀번호 → 이전 비밀번호 API 로그인 `401` → 새 비밀번호로 화면 로그인 → `/setup` / 마이페이지 비밀번호 변경 → 로그인 화면·안내 → 다른 기기 Refresh Token 폐기 확인 → 새 비밀번호로 다시 로그인 → `/history` |
-| `scenario-10-withdrawal.spec.ts` | (모든 모드, AIS-87) 마이페이지 회원 탈퇴: 틀린 비밀번호 안내 → 탈퇴 → 로그인 화면·안내, 다른 탭도 로그아웃 → 같은 계정 API 로그인 `401` → 같은 아이디·이메일로 재가입 |
+| `scenario-8-signup-email.spec.ts` | (모든 모드, AIS-84) 화면 회원가입: 인증 코드 받기 → 재발송 60초 표시 → 틀린 코드 안내 → Mailpit 코드로 확인 → 비밀번호 확인 불일치 안내·버튼 꺼짐(AIS-90) → 가입 → `/setup` / 이미 가입된 이메일은 로그인 탭 안내 / `/oauth2/callback?linkToken=`: 없는 토큰은 실제 backend `401 INVALID_OAUTH2_LINK_TOKEN` → 로그인 화면 안내, 연결 성공은 `oauth2/link` 응답만 이 계정의 실제 토큰으로 바꿔 `/setup`까지 (Google 실제 로그인은 사람 확인) |
+| `scenario-9-account-recovery.spec.ts` | (모든 모드, AIS-85) 아이디 찾기: 코드 받기(가입 여부를 단정하지 않는 안내) → Mailpit 코드(제목 `[AI 면접] 아이디 찾기 인증 코드`) → 아이디 표시 → 로그인 탭에 채움 / 비밀번호 찾기: 아이디·이메일 → 코드(`[AI 면접] 비밀번호 재설정 인증 코드`) → 새 비밀번호 → 이전 비밀번호 API 로그인 `401` → 새 비밀번호로 화면 로그인 → `/setup` / 계정 설정(`/account`) 비밀번호 변경 → 로그인 화면·안내 → 다른 기기 Refresh Token 폐기 확인 → 새 비밀번호로 다시 로그인 → `/account` |
+| `scenario-10-withdrawal.spec.ts` | (모든 모드, AIS-87) 계정 설정(`/account`) 회원 탈퇴: 틀린 비밀번호 안내 → 탈퇴 → 로그인 화면·안내, 다른 탭도 로그아웃 → 같은 계정 API 로그인 `401` → 같은 아이디·이메일로 재가입 |
 | `scenario-7-resume.spec.ts` | (`@fake`) Q2에서 탭을 닫음 → 새 탭 이력의 `진행 중` 행(24시간 안내) → 이어하기 → 나가 있던 만큼 줄어든 남은 시간 → 끝까지 답변 → 리포트 `COMPLETED` / 발화 뒤 새로고침 → 인식한 답변과 남은 시간 유지 → 이어 말해 제출한 `answerText`에 새로고침 전 내용 포함 |
 | `real-stt/` | 실제 음성 인식 (아래) |
 
@@ -155,7 +155,7 @@ fake·outage 모드는 질문이 고정 문장이거나 지식 베이스 본질�
 
 | 테스트 | 준비 | 검사 |
 | --- | --- | --- |
-| 조회·수정·새로고침 | 새 계정(일반 가입) | 가입 이름·이메일 표시 · `연동된 소셜 계정이 없습니다.`(API `oauthConnections` `[]`) · 이름·전화번호(랜덤)·생년월일·성별 수정 → PATCH 200 · 저장 토스트 · 이력 머리말 이름 갱신 · 새로고침 뒤에도 바뀐 값 · API 조회 값 일치 |
+| 조회·수정·새로고침 | 새 계정(일반 가입) | 가입 이름·이메일 표시 · `연동된 소셜 계정이 없습니다.`(API `oauthConnections` `[]`) · 이름·전화번호(랜덤)·생년월일·성별 수정 → PATCH 200 · 저장 토스트 · 사용자 메뉴 이름 갱신·`계정 설정` 메뉴 → `/account` · 새로고침 뒤에도 바뀐 값 · API 조회 값 일치 |
 | 중복 전화번호 | 다른 계정이 API로 전화번호를 먼저 등록 | 같은 번호로 저장 → PATCH 409 · 전화번호 필드 `aria-invalid`·오류 문구 · API 조회 값은 그대로 `null` |
 
-- Google 연동 표시(제공자·연동일)는 E2E에서 실제 OAuth를 돌릴 수 없어 단위 테스트(`src/components/history/profile-section.test.tsx`)로 검증한다.
+- Google 연동 표시(제공자·연동일)는 E2E에서 실제 OAuth를 돌릴 수 없어 단위 테스트(`src/components/account/profile-section.test.tsx`)로 검증한다.

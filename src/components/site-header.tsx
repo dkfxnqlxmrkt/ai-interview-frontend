@@ -130,9 +130,9 @@ export function SiteHeader() {
                     </DropdownMenuLabel>
                   </DropdownMenuGroup>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={() => navigate('/history')}>
+                  <DropdownMenuItem onClick={() => navigate('/account')}>
                     <UserRound aria-hidden="true" />
-                    마이페이지
+                    계정 설정
                   </DropdownMenuItem>
                   <DropdownMenuItem variant="destructive" onClick={() => void handleLogout()}>
                     <LogOut aria-hidden="true" />

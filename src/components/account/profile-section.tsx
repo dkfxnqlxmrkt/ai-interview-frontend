@@ -4,8 +4,8 @@ import { toast } from 'sonner'
 import { errorMessage, hasErrorCode, isAbortError, isApiError, isRetryable } from '@/api/errors'
 import type { OAuthConnection, UserResponse } from '@/api/types'
 import { useAuth } from '@/auth/auth-context'
-import { PasswordChangeForm } from '@/components/history/password-change-form'
-import { WithdrawalSection } from '@/components/history/withdrawal-section'
+import { PasswordChangeForm } from '@/components/account/password-change-form'
+import { WithdrawalSection } from '@/components/account/withdrawal-section'
 import { GoogleIcon } from '@/components/login/google-icon'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -30,7 +30,7 @@ import { cn } from '@/lib/utils'
 
 type ProfileState = { kind: 'loading' } | { kind: 'error'; error: unknown } | { kind: 'ready' }
 
-/** 마이페이지 내 프로필: 조회·수정(GET/PATCH /api/v1/users/me)과 소셜 연동 표시 */
+/** 계정 설정(/account)의 내 프로필: 조회·수정(GET/PATCH /api/v1/users/me)과 소셜 연동 표시 */
 export function ProfileSection() {
   // 사용자 정보의 원본은 인증 컨텍스트다. 진입할 때 서버 값으로 다시 맞추고(refreshUser), 표시는 컨텍스트 user로 한다
   const { user, refreshUser } = useAuth()

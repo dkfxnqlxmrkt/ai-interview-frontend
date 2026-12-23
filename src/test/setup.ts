@@ -10,6 +10,7 @@ import { installAudioContext, installMediaElementStubs, installMediaStream, unin
 import { server } from '@/test/server'
 import { uninstallSpeechRecognition } from '@/test/speech'
 // lazy 라우트 화면을 미리 불러온다 (아래 첫 렌더링 준비 참고)
+import '@/pages/account-page'
 import '@/pages/history-page'
 import '@/pages/interview-page'
 import '@/pages/report-page'
