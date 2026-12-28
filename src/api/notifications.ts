@@ -31,7 +31,7 @@ export type NotificationConnectionState = 'connecting' | 'open' | 'reconnecting'
 
 export type NotificationHandlers = {
   onEvent: (event: NotificationEvent) => void
-  /** CONNECTED 수신. reconnected는 이 구독에서 두 번째 이후 연결인지. 놓친 이벤트를 보완하려면 상태를 다시 조회한다 */
+  /** CONNECTED 수신. reconnected는 이전 연결이 끊겼거나 실패한 뒤의 연결인지. 놓친 이벤트를 보완하려면 상태를 다시 조회한다 */
   onConnected?: (info: { reconnected: boolean }) => void
   onStateChange?: (state: NotificationConnectionState) => void
 }
@@ -65,6 +65,8 @@ export function subscribeNotifications(handlers: NotificationHandlers, options: 
   const { signal } = controller
 
   let connectedCount = 0
+  /** 이어진 연결 실패 수. 연결에 성공한 시도가 끝나면 0으로 되돌린다 */
+  let failures = 0
   /** 이번 시도에서 CONNECTED를 받았는지 */
   let connectedThisAttempt = false
   /** 이번 시도에서 CONNECTED를 받은 시각 */
@@ -77,7 +79,7 @@ export function subscribeNotifications(handlers: NotificationHandlers, options: 
       case 'CONNECTED': {
         connectedThisAttempt = true
         connectedAt = Date.now()
-        const reconnected = connectedCount > 0
+        const reconnected = connectedCount > 0 || failures > 0
         connectedCount++
         handlers.onStateChange?.('open')
         handlers.onConnected?.({ reconnected })
@@ -157,7 +159,6 @@ export function subscribeNotifications(handlers: NotificationHandlers, options: 
   }
 
   async function run() {
-    let failures = 0
     /** 직전 401 뒤 갱신했는지. 갱신한 토큰으로도 401이면 세션을 끝낸다 */
     let refreshedAfter401 = false
 
