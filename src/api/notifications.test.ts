@@ -157,12 +157,12 @@ describe('subscribeNotifications (SSE 알림 구독)', () => {
     expect(states.at(-1)).toBe('open')
   })
 
-  it('5xx·네트워크 오류는 간격을 두고 다시 연결한다', async () => {
+  it('5xx·네트워크 오류는 간격을 두고 다시 연결하고, 처음 성공한 연결도 reconnected로 알린다', async () => {
     signIn(1)
     const sse = mockSse((attempt) => (attempt <= 2 ? errorResponse(503, 'INTERNAL_ERROR') : undefined))
     const { connected } = subscribe()
 
-    await vi.waitFor(() => expect(connected).toEqual([false]))
+    await vi.waitFor(() => expect(connected).toEqual([true]))
     expect(sse.authorizations).toHaveLength(3)
   })
 
