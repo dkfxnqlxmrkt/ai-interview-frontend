@@ -9,8 +9,9 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 | 3-2 REST·SSE API | 38830092 | [3-2. REST·SSE API 명세](https://dkfxnqlxmrkt.atlassian.net/wiki/spaces/AIS/pages/38830092/3-2.+REST+SSE+API) |
 | 5-1 화면 설계서 | 39976964 | [5-1. 화면 구조 및 프로토타입 설계서 (UI/UX)](https://dkfxnqlxmrkt.atlassian.net/wiki/spaces/AIS/pages/39976964/5-1.+UI+UX) |
 
-마지막 동기화: 2026-12-22 (1-1 v6, 2-3 v1, 3-2 v24, 5-1 v10). AIS-86 부분만 3-2 v27 1장·5-1 v11 3-1 기준(나머지 절은 v24·v10 그대로). AIS-87 부분만 3-2 v29 1-9·5-1 v14 3-5 기준. AIS-90 부분(1장, 2장, 3-1, 3-2, 3-5, 3-6)은 2026-12-23 5-1 v16 기준
+마지막 동기화: 2026-12-22 (1-1 v6, 2-3 v1, 3-2 v24, 5-1 v10). AIS-86 부분만 3-2 v27 1장·5-1 v11 3-1 기준(나머지 절은 v24·v10 그대로). AIS-87 부분만 3-2 v29 1-9·5-1 v14 3-5 기준. AIS-90 부분(1장, 2장, 3-1, 3-2, 3-5, 3-6)은 2026-12-23 5-1 v16 기준. AIS-93·AIS-94 부분(1-2 토큰 형식, 5장 SSE `id`)은 2026-12-28 3-2 v33 기준
 
+- 3-2 v33 메시지: "AIS-94: 시간 초과 REPORT_FAILED의 SSE id, RS256 예시 토큰 반영"
 - 5-1 v16 메시지: "AIS-90: 3-6 제목 위치와 비밀번호 보이기 대상 바로잡기" — 로그인 카드 순서, 비밀번호 보이기·확인, `/account` 분리
 - 3-2 v29 메시지: "AIS-87: 회원 탈퇴 API (1-9)"
 - 5-1 v14 메시지: "AIS-87: 마이페이지 회원 탈퇴 메뉴·확인창"
@@ -57,7 +58,7 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 
 | 구분 | Access Token | Refresh Token |
 | --- | --- | --- |
-| 형식 | JWT (HS256). 클레임 `sub`(사용자 idx), `role`, `iss=ai-interview` | 256비트 난수 문자열(Base64URL). JWT 아님 |
+| 형식 | JWT (RS256, 헤더에 `kid`). 클레임 `sub`(사용자 idx), `role`, `iss=ai-interview` | 256비트 난수 문자열(Base64URL). JWT 아님 |
 | 유효 기간 | 30분 | 로그인 상태 유지: 미사용 1일·최대 7일 / 유지 안 함(기본): 미사용 2시간·최대 12시간. 재발급해도 최대 기한은 늘지 않음 |
 | 저장 | 프론트 메모리에만 (새로고침하면 `/refresh`로 다시 받음) | HttpOnly 쿠키 `ais_refresh_token`(`SameSite=Strict`, `Path=/api/v1/auth`). JS가 읽지 않고 본문에도 없음 |
 | 사용 | `Authorization: Bearer {accessToken}` | 브라우저가 `/api/v1/auth/*` 요청에 쿠키를 자동으로 보냄 |
@@ -66,7 +67,7 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 
 ```json
 {
-  "accessToken": "eyJhbGciOiJIUzI1NiJ9...",
+  "accessToken": "eyJhbGciOiJSUzI1NiJ9...",
   "tokenType": "Bearer",
   "expiresIn": 1800
 }
@@ -487,7 +488,7 @@ IN_PROGRESS ──시작 후 24시간 경과──▶ ABANDONED (최종)
 | `REPORT_READY` | `{"sessionId": 1024, "reportId": 305, "totalScore": 87.5}` | 리포트 생성 완료 |
 | `REPORT_FAILED` | `{"sessionId": 1024}` | 분석 실패 (DLQ 또는 10분 분석 타임아웃) |
 
-- SSE `id`는 원본 Kafka `eventId` (타임아웃 실패는 새 UUID). 프론트는 중복 표시 방지용으로만 쓸 수 있다.
+- SSE `id`는 원본 Kafka `eventId` (분석 타임아웃 `REPORT_FAILED`도 `report.generated`의 `eventId`). 프론트는 중복 표시 방지용으로만 쓸 수 있다.
 - 구독은 로그인 후 전역(공통 레이아웃)에서 한다. 로그아웃·언마운트 시 연결을 닫는다.
 
 ---
