@@ -113,14 +113,14 @@ docker compose --profile app --profile web stop frontend   # frontend만 중지 
 
 - **Vite dev 서버(`npm run dev`)와 5173을 동시에 쓸 수 없다.** 평소 개발은 dev 서버를 쓰고, 컨테이너를 띄웠다면 `stop frontend` 후 dev 서버를 띄운다. 반대로 dev 서버가 떠 있으면 frontend 컨테이너가 포트를 잡지 못해 시작하지 않는다.
 - 이 레포 소스를 바꾼 뒤 컨테이너에 반영하려면 `--build`로 다시 띄운다(이미지에 빌드 결과가 들어간다).
-- 비밀값(`DB_PASSWORD`, `JWT_SECRET`, `GOOGLE_CLIENT_*` 등)은 backend·worker가 infra `.env`에서 읽는다. frontend 컨테이너는 비밀값을 쓰지 않는다.
+- 비밀값(`DB_PASSWORD`, `JWT_PRIVATE_KEY`, `GOOGLE_CLIENT_*` 등)은 backend·worker가 infra `.env`에서 읽는다. frontend 컨테이너는 비밀값을 쓰지 않는다.
 
 ### E2E를 컨테이너 대상으로 돌리기
 
 `playwright.config.ts`의 `webServer`는 `reuseExistingServer: true`라, 5173에 떠 있는 frontend 컨테이너를 dev 서버 대신 그대로 쓴다.
 
 - worker LLM 모드를 `E2E_LLM_MODE`에 맞춘다. compose의 worker는 `LLM_PROVIDER`를 셸 변수 → infra `.env` → `ollama` 순서로 정하므로, 기본 fake 모드는 `LLM_PROVIDER=fake docker compose --profile web up -d --build`로 띄운다. 시작 점검(`e2e/global-setup.ts`)이 worker `/health/llm`을 확인해 다르면 바로 실패한다.
-- compose의 worker는 `OLLAMA_BASE_URL`을 `http://host.docker.internal:11434`로 고정하므로, outage 모드(`OLLAMA_BASE_URL=http://127.0.0.1:1`)는 compose 그대로는 만들 수 없다. outage 모드는 compose worker를 멈추고(`stop worker`, 8000 포트를 비운다) [e2e/README.md](../e2e/README.md)대로 worker를 호스트에서 띄운다.
+- outage 모드는 `LLM_PROVIDER=ollama OLLAMA_BASE_URL=http://127.0.0.1:1 docker compose --profile web up -d --build`로 띄우고 `npm run test:e2e:outage`를 돌린다. compose의 worker는 `OLLAMA_BASE_URL`을 셸 변수 → infra `.env` → `http://host.docker.internal:11434` 순서로 정한다. `127.0.0.1:1`은 컨테이너 자기 자신이라 항상 연결이 거부된다.
 - 컨테이너에는 테스트 대상 소스가 빌드 시점에 들어가므로, 바꾼 코드를 E2E로 확인하려면 먼저 `--build`로 이미지를 다시 만든다.
 
 ## E2E 이미지
