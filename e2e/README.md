@@ -1,6 +1,6 @@
 # E2E 테스트 (Playwright)
 
-실제 Core API·AI Worker와 함께 브라우저에서 핵심 화면 흐름을 검증한다. 단위 테스트(Vitest, `src/**/*.test.ts(x)`)와 분리되어 있다.
+실제 Core API·알림 서비스·AI Worker와 함께 브라우저에서 핵심 화면 흐름을 검증한다. 단위 테스트(Vitest, `src/**/*.test.ts(x)`)와 분리되어 있다.
 
 ## 실행 전제
 
@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | infra (PostgreSQL·Kafka) | `localhost:5432`, `localhost:9092` | `ai-interview-infra`의 docker compose |
 | backend (local 프로필) | `http://localhost:8080` | `ai-interview-backend` README (예: `./gradlew bootRun`) |
+| 알림 서비스 (local 프로필) | `http://localhost:8082` | `ai-interview-notification`에서 `./gradlew bootRun --args='--spring.profiles.active=local'`. 화면 알림(SSE)을 보낸다. 없으면 알림을 기다리는 시나리오 2·3·4가 실패한다 |
 | AI Worker | `http://localhost:8000` | LLM 모드에 맞춰 띄운다 (아래 "LLM 모드") |
 | frontend dev | `http://localhost:5173` | 이미 떠 있으면 재사용, 없으면 Playwright가 `npm run dev`로 띄운다 |
 

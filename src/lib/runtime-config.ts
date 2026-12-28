@@ -2,6 +2,7 @@
 // index.html이 앱 번들보다 먼저 읽는다(docs/docker.md). 이미지 하나를 환경마다 재사용하기 위해서다.
 // Core API 주소 우선순위: 런타임 config.js → 빌드 시점 VITE_API_BASE_URL → http://localhost:8080
 // Google 로그인 시작 주소 우선순위: 런타임 oauth2BaseUrl → 빌드 시점 VITE_OAUTH2_BASE_URL → Core API 주소
+// 알림 서비스 주소 우선순위: 런타임 notificationBaseUrl → Core API 주소
 
 export const DEFAULT_API_BASE_URL = 'http://localhost:8080'
 
@@ -33,6 +34,15 @@ export function resolveOAuth2BaseUrl(runtimeConfig: unknown, buildTimeValue: unk
   const runtimeValue =
     runtimeConfig && typeof runtimeConfig === 'object' ? (runtimeConfig as AppRuntimeConfig).oauth2BaseUrl : undefined
   return normalizeBaseUrl(runtimeValue) ?? normalizeBaseUrl(buildTimeValue) ?? apiBaseUrl
+}
+
+/** 알림 서비스 주소. Ingress나 dev 프록시가 경로로 나눠 주지 않는 곳(compose 화면)에서만 따로 준다 */
+export function resolveNotificationBaseUrl(runtimeConfig: unknown, apiBaseUrl: string): string {
+  const runtimeValue =
+    runtimeConfig && typeof runtimeConfig === 'object'
+      ? (runtimeConfig as AppRuntimeConfig).notificationBaseUrl
+      : undefined
+  return normalizeBaseUrl(runtimeValue) ?? apiBaseUrl
 }
 
 export function readRuntimeConfig(): unknown {

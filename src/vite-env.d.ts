@@ -17,6 +17,8 @@ interface AppRuntimeConfig {
   readonly apiBaseUrl?: string
   /** Google 로그인 시작 주소. 비어 있으면 VITE_OAUTH2_BASE_URL → apiBaseUrl */
   readonly oauth2BaseUrl?: string
+  /** 알림 서비스 주소. 비어 있으면 apiBaseUrl과 같은 주소 */
+  readonly notificationBaseUrl?: string
 }
 
 interface Window {
