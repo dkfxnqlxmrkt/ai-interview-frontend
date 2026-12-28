@@ -57,8 +57,22 @@
 docker build -t ai-interview-frontend:local .
 # 빌드 시점 기본값을 넣으려면(선택): --build-arg VITE_API_BASE_URL=https://api.example.com
 
-# proxy.conf는 /api 프록시 규칙 파일(위 "추가 설정"). Ingress 뒤에 띄울 때는 -v 줄을 뺀다
+# 호스트에서 띄운 backend(8080)·알림 서비스(8082)로 넘기는 규칙 예시. 파일이 없으면 Docker가 같은 이름의 폴더를 만들어 nginx가 시작하지 않는다
+cat > proxy.conf <<'EOF'
+location /api/v1/notifications {
+    proxy_pass http://host.docker.internal:8082;
+    proxy_http_version 1.1;
+    proxy_buffering off;      # SSE를 모으지 않고 바로 보낸다
+    proxy_read_timeout 1h;
+}
+location /api {
+    proxy_pass http://host.docker.internal:8080;
+}
+EOF
+
+# Ingress 뒤에 띄울 때는 --add-host·-v 줄을 빼고 주소를 Ingress에 맞춘다
 docker run --rm -p 5173:8080 \
+  --add-host host.docker.internal:host-gateway \
   -e API_BASE_URL=http://localhost:5173 -e OAUTH2_BASE_URL=http://localhost:8080 \
   -v "$PWD/proxy.conf:/etc/nginx/proxy.d/proxy.conf:ro" \
   ai-interview-frontend:local
