@@ -2,7 +2,14 @@
 import { fileURLToPath, URL } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { defineConfig, type ProxyOptions } from 'vite'
+
+// 같은 출처 요청이라 Origin을 지워 대상 서버의 CORS 검사를 받지 않게 한다
+const proxyTo = (target: string): ProxyOptions => ({
+  target,
+  changeOrigin: true,
+  configure: (proxy) => proxy.on('proxyReq', (request) => request.removeHeader('origin')),
+})
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -32,13 +39,11 @@ export default defineConfig({
     strictPort: true,
     // Refresh Token 쿠키(SameSite=Strict, Path=/api/v1/auth)가 실리도록 화면과 같은 출처의 /api를 backend로 넘긴다
     // (3-2 문서 1-1 "요청 주소"). VITE_API_BASE_URL을 dev 주소(http://localhost:5173)로 둘 때 쓴다.
-    // 같은 출처 요청이라 Origin을 지워 backend CORS 검사를 받지 않게 한다. 대상은 API_PROXY_TARGET(기본 backend local).
+    // 대상은 API_PROXY_TARGET(기본 backend local), 알림은 NOTIFICATION_PROXY_TARGET(기본 알림 서비스 local).
+    // 위에서부터 먼저 맞는 규칙을 쓰므로 알림을 /api보다 앞에 둔다.
     proxy: {
-      '/api': {
-        target: process.env.API_PROXY_TARGET ?? 'http://localhost:8080',
-        changeOrigin: true,
-        configure: (proxy) => proxy.on('proxyReq', (request) => request.removeHeader('origin')),
-      },
+      '/api/v1/notifications': proxyTo(process.env.NOTIFICATION_PROXY_TARGET ?? 'http://localhost:8082'),
+      '/api': proxyTo(process.env.API_PROXY_TARGET ?? 'http://localhost:8080'),
     },
   },
   preview: {

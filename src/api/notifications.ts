@@ -1,10 +1,10 @@
-// SSE 알림 구독 (3-2 문서 2-3). 연결·재연결·401 토큰 갱신을 이 모듈 한 곳에서 한다.
+// 알림 서비스의 SSE 알림 구독 (3-2 문서 2-3). 연결·재연결·401 토큰 갱신을 이 모듈 한 곳에서 한다.
 // - 기본 EventSource는 Authorization 헤더를 못 보내므로 @microsoft/fetch-event-source를 쓴다. 토큰을 쿼리로 보내지 않는다.
 // - 라이브러리 내부 재시도는 끄고(onerror에서 다시 던짐) 이 모듈의 루프가 재연결한다. 재연결마다 최신 토큰으로 헤더를 만든다.
 // - Last-Event-ID 재전송이 없으므로, 연결될 때마다 onConnected로 알려 화면이 세션 상태를 다시 조회하게 한다.
 
 import { fetchEventSource, type EventSourceMessage } from '@microsoft/fetch-event-source'
-import { apiUrl, createTraceId, refreshSession, TRACE_ID_HEADER } from '@/api/client'
+import { createTraceId, NOTIFICATION_BASE_URL, refreshSession, TRACE_ID_HEADER } from '@/api/client'
 import { isApiError } from '@/api/errors'
 import type { ReportFailedData, ReportReadyData } from '@/api/types'
 import { clearTokens, getAccessToken } from '@/auth/token-store'
@@ -117,7 +117,7 @@ export function subscribeNotifications(handlers: NotificationHandlers, options: 
     tokenUsed = token
 
     try {
-      await fetchEventSource(apiUrl(NOTIFICATIONS_SUBSCRIBE_PATH), {
+      await fetchEventSource(`${NOTIFICATION_BASE_URL}${NOTIFICATIONS_SUBSCRIBE_PATH}`, {
         signal,
         // 백그라운드 탭에서도 연결을 유지해 알림을 받는다 (라이브러리 기본값은 숨김 탭에서 끊고 다시 연결)
         openWhenHidden: true,

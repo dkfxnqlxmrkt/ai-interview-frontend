@@ -12,7 +12,7 @@
 | 파일 | 역할 |
 | --- | --- |
 | `docker/nginx/default.conf` | SPA 경로 대체, 캐시 헤더, gzip, `/healthz` |
-| `docker/40-app-config.sh` | 시작 때 `API_BASE_URL`로 `/config.js`를 만든다. 이미지의 `/docker-entrypoint.sh`가 nginx 실행 전에 부른다 |
+| `docker/40-app-config.sh` | 시작 때 `API_BASE_URL` 등으로 `/config.js`를 만든다. 이미지의 `/docker-entrypoint.sh`가 nginx 실행 전에 부른다 |
 | `.dockerignore` | `.env*`·`node_modules`·`dist`·`.git`·`.idea`·`.claude`·E2E 산출물(`playwright-report`·`test-results`·`e2e/real-stt/fixtures`)은 빌드 컨텍스트에 들어가지 않는다 |
 
 - 이미지 빌드에서는 테스트를 돌리지 않는다. 테스트는 검증 명령(`npm test`)에서 돌린다.
@@ -22,9 +22,9 @@
 
 이미지 하나를 환경마다 재사용하려고 API 주소를 빌드가 아니라 **컨테이너 시작 때** 넣는다.
 
-1. `docker/40-app-config.sh`가 `API_BASE_URL`·`OAUTH2_BASE_URL`을 검사해 `/usr/share/nginx/runtime/config.js`에 `window.__APP_CONFIG__ = {"apiBaseUrl":"...","oauth2BaseUrl":"..."}`를 쓴다. 없는 값은 넣지 않는다(둘 다 없으면 `{}`).
+1. `docker/40-app-config.sh`가 `API_BASE_URL`·`OAUTH2_BASE_URL`·`NOTIFICATION_BASE_URL`을 검사해 `/usr/share/nginx/runtime/config.js`에 `window.__APP_CONFIG__ = {"apiBaseUrl":"...","oauth2BaseUrl":"...","notificationBaseUrl":"..."}`를 쓴다. 없는 값은 넣지 않는다(모두 없으면 `{}`).
 2. `index.html`이 `<script src="/config.js">`를 앱 번들보다 먼저 읽는다.
-3. 앱(`src/lib/runtime-config.ts`)은 Core API 주소를 **런타임 `config.js` → 빌드 시점 `VITE_API_BASE_URL` → `http://localhost:8080`**, Google 로그인 시작 주소를 **런타임 `oauth2BaseUrl` → `VITE_OAUTH2_BASE_URL` → Core API 주소** 순서로 쓴다.
+3. 앱(`src/lib/runtime-config.ts`)은 Core API 주소를 **런타임 `config.js` → 빌드 시점 `VITE_API_BASE_URL` → `http://localhost:8080`**, Google 로그인 시작 주소를 **런타임 `oauth2BaseUrl` → `VITE_OAUTH2_BASE_URL` → Core API 주소**, 알림 서비스 주소를 **런타임 `notificationBaseUrl` → Core API 주소** 순서로 쓴다.
 
 - 주입 안전성: 시작 스크립트는 `http(s)://호스트[:포트][/경로]` 형식(영문·숫자·`.-_~/%`)만 받는다. 따옴표·역슬래시·꺾쇠·공백이 들어가면 컨테이너가 시작하지 않는다(종료 코드 1). 앱도 http(s) 절대 URL이 아니거나 인증 정보·쿼리·해시가 있으면 무시하고 다음 값으로 넘어간다.
 - dev(`npm run dev`)·vitest에서는 `public/config.js`(빈 `{}`)를 쓰므로 지금처럼 `.env.local`의 `VITE_API_BASE_URL`이 적용된다.
@@ -48,28 +48,29 @@
 docker build -t ai-interview-frontend:local .
 # 빌드 시점 기본값을 넣으려면(선택): --build-arg VITE_API_BASE_URL=https://api.example.com
 
-docker run --rm -p 5173:8080 -e API_BASE_URL=http://localhost:8080 ai-interview-frontend:local
+docker run --rm -p 5173:8080 -e API_BASE_URL=http://localhost:8080 -e NOTIFICATION_BASE_URL=http://localhost:8082 ai-interview-frontend:local
 
 curl localhost:5173/healthz     # ok
-curl localhost:5173/config.js   # window.__APP_CONFIG__ = {"apiBaseUrl":"http://localhost:8080"}
+curl localhost:5173/config.js   # window.__APP_CONFIG__ = {"apiBaseUrl":"http://localhost:8080","notificationBaseUrl":"http://localhost:8082"}
 ```
 
 | 키 | 필수 | 기본값 | 설명 |
 | --- | --- | --- | --- |
 | `API_BASE_URL` | | (없음 → 빌드 시점 값 → `http://localhost:8080`) | Core API 주소. 브라우저가 직접 부르므로 브라우저에서 닿는 주소를 쓴다. Refresh Token 쿠키가 실리도록 화면과 같은 출처(Ingress `/api`)로 둔다(AIS-86) |
 | `OAUTH2_BASE_URL` | | (없음 → 빌드 시점 값 → `API_BASE_URL`) | Google 로그인 시작 주소. Google에 등록한 redirect_uri 때문에 backend 주소를 쓴다(로컬 k3d `http://localhost:8081`) |
+| `NOTIFICATION_BASE_URL` | | (없음 → Core API 주소) | 알림 서비스 주소. Ingress가 `/api/v1/notifications`를 나눠 주는 k3d·운영에서는 비워 둔다. Ingress 없이 띄울 때만 넣는다(로컬 `http://localhost:8082`). 화면과 출처가 다르므로 알림 서비스 `CORS_ALLOWED_ORIGINS`에 화면 주소가 있어야 한다 |
 
 - 로컬 backend(`local` 프로필)의 CORS 허용 origin·OAuth 리다이렉트가 `http://localhost:5173` 기준이라, 로컬에서 backend와 붙여 쓸 때는 호스트 5173 포트로 띄운다(`npm run dev`와 동시에 쓸 수 없다).
 - 이 컨테이너를 5173에 띄운 채 `npm run test:e2e`를 돌리면 Playwright가 dev 서버 대신 컨테이너를 재사용한다.
 
 ## infra docker compose로 실행
 
-`ai-interview-infra`의 `docker-compose.yml`(AIS-55)에 이 이미지를 쓰는 `frontend` 서비스가 `web` 프로필로 들어 있다. backend·worker까지 컨테이너로 한 번에 띄울 때 쓴다. 서비스 구성의 원본은 infra `docker-compose.yml`·`CLAUDE.md`다.
+`ai-interview-infra`의 `docker-compose.yml`(AIS-55)에 이 이미지를 쓰는 `frontend` 서비스가 `web` 프로필로 들어 있다. backend·알림 서비스·worker까지 컨테이너로 한 번에 띄울 때 쓴다. 서비스 구성의 원본은 infra `docker-compose.yml`·`CLAUDE.md`다.
 
 ```bash
 # ai-interview-infra 레포 루트에서
-docker compose --profile app --profile web up -d --build   # postgres·kafka + backend·worker + frontend
-docker compose --profile web up -d --build                 # 같은 결과 (backend·worker는 web 프로필에도 들어 있다)
+docker compose --profile app --profile web up -d --build   # postgres·kafka + backend·알림 서비스·worker + frontend
+docker compose --profile web up -d --build                 # 같은 결과 (backend·알림 서비스·worker는 web 프로필에도 들어 있다)
 docker compose --profile app --profile web ps              # 상태 (healthy 확인)
 docker compose --profile app --profile web stop frontend   # frontend만 중지 (dev 서버로 돌아갈 때)
 ```
@@ -79,6 +80,7 @@ docker compose --profile app --profile web stop frontend   # frontend만 중지 
 | 빌드 컨텍스트 | `../ai-interview-frontend`(이 레포 루트의 `Dockerfile`) → 이미지 `ai-interview-frontend:local`, 컨테이너 `ai-interview-frontend` |
 | 포트 | 호스트 `5173` → 컨테이너 `8080` (backend CORS 허용 origin·OAuth 리다이렉트가 `http://localhost:5173` 기준) |
 | `API_BASE_URL` | compose가 `http://localhost:8080`을 넣는다. 브라우저가 직접 부르는 주소라 compose 네트워크 이름(`backend`)이 아니라 호스트 기준 주소다 |
+| `NOTIFICATION_BASE_URL` | `http://localhost:8082`를 넣어야 화면 알림이 온다(compose에는 Ingress가 없다) |
 | 의존 | `backend`가 healthy가 된 뒤 시작한다 |
 | healthcheck | `wget`으로 `http://127.0.0.1:8080/healthz` |
 
