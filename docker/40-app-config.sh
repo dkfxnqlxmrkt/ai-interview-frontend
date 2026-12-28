@@ -1,5 +1,5 @@
 #!/bin/sh
-# 컨테이너 시작 때 API_BASE_URL·OAUTH2_BASE_URL·NOTIFICATION_BASE_URL로 /config.js(window.__APP_CONFIG__)를 만든다 (AIS-45, AIS-86, AIS-96, docs/docker.md).
+# 컨테이너 시작 때 API_BASE_URL·OAUTH2_BASE_URL로 /config.js(window.__APP_CONFIG__)를 만든다 (AIS-45, AIS-86, docs/docker.md).
 # nginx-unprivileged의 /docker-entrypoint.sh가 nginx 실행 전에 부른다. 실패하면 컨테이너가 시작하지 않는다.
 set -eu
 
@@ -26,6 +26,5 @@ add() {
 
 add API_BASE_URL "${API_BASE_URL:-}" apiBaseUrl
 add OAUTH2_BASE_URL "${OAUTH2_BASE_URL:-}" oauth2BaseUrl
-add NOTIFICATION_BASE_URL "${NOTIFICATION_BASE_URL:-}" notificationBaseUrl
 
 printf 'window.__APP_CONFIG__ = {%s}\n' "$json" >"$out"

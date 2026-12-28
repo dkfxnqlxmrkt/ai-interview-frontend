@@ -4,7 +4,7 @@
 // - Last-Event-ID 재전송이 없으므로, 연결될 때마다 onConnected로 알려 화면이 세션 상태를 다시 조회하게 한다.
 
 import { fetchEventSource, type EventSourceMessage } from '@microsoft/fetch-event-source'
-import { createTraceId, NOTIFICATION_BASE_URL, refreshSession, TRACE_ID_HEADER } from '@/api/client'
+import { API_BASE_URL, createTraceId, refreshSession, TRACE_ID_HEADER } from '@/api/client'
 import { isApiError } from '@/api/errors'
 import type { ReportFailedData, ReportReadyData } from '@/api/types'
 import { clearTokens, getAccessToken } from '@/auth/token-store'
@@ -119,7 +119,7 @@ export function subscribeNotifications(handlers: NotificationHandlers, options: 
     tokenUsed = token
 
     try {
-      await fetchEventSource(`${NOTIFICATION_BASE_URL}${NOTIFICATIONS_SUBSCRIBE_PATH}`, {
+      await fetchEventSource(`${API_BASE_URL}${NOTIFICATIONS_SUBSCRIBE_PATH}`, {
         signal,
         // 백그라운드 탭에서도 연결을 유지해 알림을 받는다 (라이브러리 기본값은 숨김 탭에서 끊고 다시 연결)
         openWhenHidden: true,
