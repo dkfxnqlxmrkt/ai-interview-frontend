@@ -81,7 +81,7 @@ npm run test:e2e:real-stt        # 실제 Web Speech API 인식 (Google Chrome·
 
 - `API_PROXY_TARGET`·`NOTIFICATION_PROXY_TARGET`은 `.env.local`이 아니라 셸 환경변수로 준다(예: `API_PROXY_TARGET=http://localhost:8081 NOTIFICATION_PROXY_TARGET=http://localhost:8081 npm run dev`). k3d처럼 Ingress가 경로를 나누는 곳을 볼 때는 둘 다 바꾼다.
 - `VITE_*` 변수는 빌드 시 번들에 들어가는 공개값이다. 비밀값을 넣지 않는다.
-- 컨테이너(nginx, 포트 8080)는 `VITE_API_BASE_URL`·`VITE_OAUTH2_BASE_URL` 대신 실행 때 `API_BASE_URL`·`OAUTH2_BASE_URL`·`NOTIFICATION_BASE_URL`(선택, 알림 서비스 주소. 비어 있으면 API 주소)로 `/config.js`(`window.__APP_CONFIG__`)를 만든다. 우선순위는 런타임 `config.js` → `VITE_API_BASE_URL` → `http://localhost:8080`(`src/lib/runtime-config.ts`). 빌드·실행·nginx 설정은 [docs/docker.md](docs/docker.md).
+- 컨테이너(nginx, 포트 8080)는 `VITE_API_BASE_URL`·`VITE_OAUTH2_BASE_URL` 대신 실행 때 `API_BASE_URL`·`OAUTH2_BASE_URL`로 `/config.js`(`window.__APP_CONFIG__`)를 만든다. 우선순위는 런타임 `config.js` → `VITE_API_BASE_URL` → `http://localhost:8080`(`src/lib/runtime-config.ts`). nginx는 `/etc/nginx/proxy.d/*.conf`가 있으면 `server` 블록에서 읽는다(compose의 `/api` 프록시. 규칙은 infra 레포에 둔다). 빌드·실행·nginx 설정은 [docs/docker.md](docs/docker.md).
 - Claude는 `.env`를 읽지 않고(권한 규칙으로 차단) 커밋하지 않는다. 차단 대상은 `.claude/settings.json` deny의 `.env`·`.env.local`·`.env.*.local`·`.env.development`·`.env.production`·`.env.test`(이웃 레포 같은 이름 포함)이고, 키 목록 원본인 `.env.example`은 읽을 수 있다. 새 env 파일 이름을 쓰면 deny에도 추가한다.
 - backend `local` 프로필 기본값과 맞춘다: 프론트 주소 `http://localhost:5173`(CORS 허용 origin), OAuth 로그인 후 리다이렉트 `http://localhost:5173/oauth2/callback`, Core API `http://localhost:8080`. 포트·경로를 바꾸면 backend의 `CORS_ALLOWED_ORIGINS`·`OAUTH2_REDIRECT_URI`도 바꿔야 한다.
 

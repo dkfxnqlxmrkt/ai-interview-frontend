@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  DEFAULT_API_BASE_URL,
-  normalizeBaseUrl,
-  resolveApiBaseUrl,
-  resolveNotificationBaseUrl,
-  resolveOAuth2BaseUrl,
-} from '@/lib/runtime-config'
+import { DEFAULT_API_BASE_URL, normalizeBaseUrl, resolveApiBaseUrl, resolveOAuth2BaseUrl } from '@/lib/runtime-config'
 
 describe('resolveApiBaseUrl 우선순위', () => {
   it('런타임 config.js 값을 먼저 쓴다', () => {
@@ -62,18 +56,5 @@ describe('resolveOAuth2BaseUrl 우선순위 (Google 로그인 시작 주소)', (
 
   it('잘못된 값은 건너뛴다', () => {
     expect(resolveOAuth2BaseUrl({ oauth2BaseUrl: 'javascript:alert(1)' }, '', api)).toBe(api)
-  })
-})
-
-describe('resolveNotificationBaseUrl 우선순위 (알림 서비스 주소)', () => {
-  const api = 'http://localhost:8080'
-
-  it('런타임 notificationBaseUrl이 있으면 쓰고, 없거나 잘못됐으면 Core API 주소를 쓴다', () => {
-    expect(resolveNotificationBaseUrl({ notificationBaseUrl: 'http://localhost:8082/' }, api)).toBe(
-      'http://localhost:8082',
-    )
-    expect(resolveNotificationBaseUrl({ apiBaseUrl: api }, api)).toBe(api)
-    expect(resolveNotificationBaseUrl(undefined, api)).toBe(api)
-    expect(resolveNotificationBaseUrl({ notificationBaseUrl: 'javascript:alert(1)' }, api)).toBe(api)
   })
 })

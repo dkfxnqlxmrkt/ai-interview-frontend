@@ -4,12 +4,7 @@
 import { ApiError, clientErrorMessage, isApiError, isErrorResponse } from '@/api/errors'
 import type { TokenResponse } from '@/api/types'
 import { clearTokens, getAccessToken, getTokenGeneration, setTokens } from '@/auth/token-store'
-import {
-  readRuntimeConfig,
-  resolveApiBaseUrl,
-  resolveNotificationBaseUrl,
-  resolveOAuth2BaseUrl,
-} from '@/lib/runtime-config'
+import { readRuntimeConfig, resolveApiBaseUrl, resolveOAuth2BaseUrl } from '@/lib/runtime-config'
 
 /** 런타임 config.js → 빌드 시점 VITE_API_BASE_URL → http://localhost:8080 (src/lib/runtime-config.ts) */
 export const API_BASE_URL = resolveApiBaseUrl(readRuntimeConfig(), import.meta.env.VITE_API_BASE_URL)
@@ -20,9 +15,6 @@ export const OAUTH2_BASE_URL = resolveOAuth2BaseUrl(
   import.meta.env.VITE_OAUTH2_BASE_URL,
   API_BASE_URL,
 )
-
-/** 알림 서비스 주소: 런타임 notificationBaseUrl → API_BASE_URL */
-export const NOTIFICATION_BASE_URL = resolveNotificationBaseUrl(readRuntimeConfig(), API_BASE_URL)
 
 export const TRACE_ID_HEADER = 'X-Trace-Id'
 

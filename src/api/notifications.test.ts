@@ -1,13 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { API_BASE_URL } from '@/api/client'
-import {
-  NOTIFICATIONS_SUBSCRIBE_PATH,
-  subscribeNotifications,
-  type NotificationConnectionState,
-  type NotificationEvent,
-} from '@/api/notifications'
+import { subscribeNotifications, type NotificationConnectionState, type NotificationEvent } from '@/api/notifications'
 import { getAccessToken, setTokens } from '@/auth/token-store'
-import { errorResponse, http, HttpResponse, mockSse, openSseStream, server, tokenResponse, url } from '@/test/server'
+import { errorResponse, http, HttpResponse, mockSse, server, tokenResponse, url } from '@/test/server'
 
 const FAST = { reconnectDelaysMs: [5] }
 
@@ -185,36 +179,5 @@ describe('subscribeNotifications (SSE 알림 구독)', () => {
     await vi.waitFor(() => expect(sse.latest().closed).toBe(true))
     await new Promise((r) => setTimeout(r, 30))
     expect(sse.connections).toHaveLength(1)
-  })
-})
-
-describe('구독 주소 (런타임 notificationBaseUrl)', () => {
-  afterEach(() => {
-    delete window.__APP_CONFIG__
-    vi.resetModules()
-  })
-
-  it.each([
-    ['있으면 알림 서비스 주소로', { notificationBaseUrl: 'http://localhost:8082' }, 'http://localhost:8082'],
-    ['없으면 Core API 주소로', {}, API_BASE_URL],
-  ])('%s 연결한다', async (_, config, expectedBase) => {
-    const urls: string[] = []
-    server.use(
-      http.get(`*${NOTIFICATIONS_SUBSCRIBE_PATH}`, ({ request }) => {
-        urls.push(request.url)
-        return openSseStream(request).response
-      }),
-    )
-    // 주소는 모듈을 읽을 때 정해지므로 설정을 넣고 다시 불러온다
-    window.__APP_CONFIG__ = config
-    vi.resetModules()
-    const tokenStore = await import('@/auth/token-store')
-    const notifications = await import('@/api/notifications')
-    tokenStore.setTokens(tokenResponse(1))
-    const onConnected = vi.fn()
-    stops.push(notifications.subscribeNotifications({ onEvent: () => {}, onConnected }, FAST))
-
-    await vi.waitFor(() => expect(onConnected).toHaveBeenCalled())
-    expect(urls).toEqual([`${expectedBase}${NOTIFICATIONS_SUBSCRIBE_PATH}`])
   })
 })
