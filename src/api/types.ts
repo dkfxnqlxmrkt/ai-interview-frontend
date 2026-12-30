@@ -1,4 +1,4 @@
-// Core API 요청·응답 타입. 필드 이름·타입·nullable은 Confluence 3-2(REST·SSE API) 그대로 쓴다.
+// 계정·면접 API 요청·응답 타입. 필드 이름·타입·nullable은 Confluence 3-2(REST·SSE API) 그대로 쓴다.
 // 기계 검증 원본은 backend 계약(src/test/resources/contracts/rest, JSON Schema)이다. 타입을 직접 대조하지는 않고,
 // 이 타입으로 쓴 목 응답(src/test/setup.ts 가드)과 계약 예시 처리(src/test/contracts.test.tsx)로 확인한다.
 // 화면에서 같은 타입을 다시 정의하지 않고 이 모듈을 가져다 쓴다.

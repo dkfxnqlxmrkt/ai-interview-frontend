@@ -1,4 +1,4 @@
-// Core API HTTP 클라이언트. 토큰 주입·401 갱신·X-Trace-Id·에러 변환을 이 모듈 한 곳에서 한다.
+// 계정·면접 API HTTP 클라이언트. 토큰 주입·401 갱신·X-Trace-Id·에러 변환을 이 모듈 한 곳에서 한다.
 // 409/503/504는 자동 재시도하지 않고 ApiError로 넘긴다.
 
 import { ApiError, clientErrorMessage, isApiError, isErrorResponse } from '@/api/errors'
@@ -6,10 +6,10 @@ import type { TokenResponse } from '@/api/types'
 import { clearTokens, getAccessToken, getTokenGeneration, setTokens } from '@/auth/token-store'
 import { readRuntimeConfig, resolveApiBaseUrl, resolveOAuth2BaseUrl } from '@/lib/runtime-config'
 
-/** 런타임 config.js → 빌드 시점 VITE_API_BASE_URL → http://localhost:8080 (src/lib/runtime-config.ts) */
+/** 런타임 config.js → 빌드 시점 VITE_API_BASE_URL → http://localhost:5173 (src/lib/runtime-config.ts) */
 export const API_BASE_URL = resolveApiBaseUrl(readRuntimeConfig(), import.meta.env.VITE_API_BASE_URL)
 
-/** Google 로그인 시작 주소: 런타임 oauth2BaseUrl → VITE_OAUTH2_BASE_URL → API_BASE_URL */
+/** Google 로그인 시작 주소: 런타임 oauth2BaseUrl → VITE_OAUTH2_BASE_URL → API_BASE_URL(로컬 기본값이면 http://localhost:8080) */
 export const OAUTH2_BASE_URL = resolveOAuth2BaseUrl(
   readRuntimeConfig(),
   import.meta.env.VITE_OAUTH2_BASE_URL,
@@ -46,7 +46,7 @@ export function createTraceId(): string {
 }
 
 /**
- * Core API를 호출한다.
+ * 계정·면접 API를 호출한다.
  * - 성공: 본문을 JSON으로 파싱해 돌려준다. 본문이 비어 있으면(202/204 등) undefined
  * - 실패: ApiError를 던진다 (서버 공통 에러 → 서버 code, 그 외 → NETWORK_ERROR/UNKNOWN_ERROR/ABORTED)
  * - auth 요청이 401이면 토큰을 한 번 갱신하고 원 요청을 한 번만 다시 보낸다.

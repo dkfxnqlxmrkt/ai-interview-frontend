@@ -34,16 +34,17 @@ export default defineConfig({
     },
   },
   server: {
-    // backend local 프로필의 CORS 허용 origin·OAuth 리다이렉트 주소가 5173 기준이다.
+    // 계정 서비스 local 프로필의 OAuth 리다이렉트 주소가 5173 기준이다.
     port: 5173,
     strictPort: true,
-    // Refresh Token 쿠키(SameSite=Strict, Path=/api/v1/auth)가 실리도록 화면과 같은 출처의 /api를 backend로 넘긴다
+    // Refresh Token 쿠키(SameSite=Strict, Path=/api/v1/auth)가 실리도록 화면과 같은 출처의 /api를 각 서비스로 넘긴다
     // (3-2 문서 1-1 "요청 주소"). VITE_API_BASE_URL을 dev 주소(http://localhost:5173)로 둘 때 쓴다.
-    // 대상은 API_PROXY_TARGET(기본 backend local), 알림은 NOTIFICATION_PROXY_TARGET(기본 알림 서비스 local).
-    // 위에서부터 먼저 맞는 규칙을 쓰므로 알림을 /api보다 앞에 둔다.
+    // 로그인·회원·관리자는 계정(ACCOUNT_PROXY_TARGET), 알림은 NOTIFICATION_PROXY_TARGET, 나머지는 면접 backend(API_PROXY_TARGET).
+    // 위에서부터 먼저 맞는 규칙을 쓰므로 /api를 맨 뒤에 둔다.
     proxy: {
+      '^/api/v1/(auth|users|admin)(/|$)': proxyTo(process.env.ACCOUNT_PROXY_TARGET ?? 'http://localhost:8080'),
       '/api/v1/notifications': proxyTo(process.env.NOTIFICATION_PROXY_TARGET ?? 'http://localhost:8082'),
-      '/api': proxyTo(process.env.API_PROXY_TARGET ?? 'http://localhost:8080'),
+      '/api': proxyTo(process.env.API_PROXY_TARGET ?? 'http://localhost:8083'),
     },
   },
   preview: {

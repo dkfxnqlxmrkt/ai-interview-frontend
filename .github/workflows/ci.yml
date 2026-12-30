@@ -22,7 +22,7 @@ jobs:
     timeout-minutes: 15
     env:
       # .env.example 기본값과 같은 공개값 (비밀값 아님)
-      VITE_API_BASE_URL: http://localhost:8080
+      VITE_API_BASE_URL: http://localhost:5173
     # 로컬 워크스페이스와 같은 구조(../ai-interview-backend)로 체크아웃한다
     defaults:
       run:

@@ -1,4 +1,4 @@
-// 토큰 저장소. Access Token은 메모리에만 둔다. Refresh Token은 backend가 HttpOnly 쿠키(ais_refresh_token)로 주고
+// 토큰 저장소. Access Token은 메모리에만 둔다. Refresh Token은 계정 서비스가 HttpOnly 쿠키(ais_refresh_token)로 주고
 // 브라우저가 /api/v1/auth/* 요청에 알아서 실으므로 JS는 다루지 않는다 (3-2 문서 1-1 "쿠키", AIS-86).
 // 이 모듈의 쓰기 함수(setTokens, clearTokens)는 API 클라이언트 계층(src/api)에서만 호출한다.
 // 토큰 값을 console.*로 남기지 않는다.

@@ -30,7 +30,7 @@ AI 면접 시스템의 React 프론트엔드 레포지토리. 로그인 → 면�
 
 ```bash
 npm install            # 의존성 (lockfile 기준 재현은 npm ci)
-npm run dev            # 로컬 실행 http://localhost:5173 (Core API http://localhost:8080, 알림 서비스 http://localhost:8082)
+npm run dev            # 로컬 실행 http://localhost:5173 (계정 서비스 http://localhost:8080, 면접 backend http://localhost:8083, 알림 서비스 http://localhost:8082)
 npm run lint           # ESLint
 npm run format:check   # Prettier 검사 (고치기: npm run format)
 npm run typecheck      # 타입 검사 (tsc -b)
@@ -65,7 +65,7 @@ npm run test:e2e:outage          # outage 모드: 시나리오 1·3(+4의 태그
 npm run test:e2e:real-stt        # 실제 Web Speech API 인식 (Google Chrome·네트워크). 먼저 bash e2e/real-stt/make-answer-wav.sh
 ```
 
-- 전제: infra(PostgreSQL·Kafka·Mailpit), backend `:8080`(local 프로필), 알림 서비스 `:8082`(local 프로필), AI Worker `:8000`이 떠 있어야 한다. 테스트 계정은 Mailpit(`E2E_MAILPIT_URL`, 기본 `http://localhost:8025`)에서 인증 코드를 읽어 가입한다. frontend dev `:5173`은 떠 있으면 재사용한다.
+- 전제: infra(PostgreSQL·Kafka·Mailpit), 계정 서비스 `:8080`, 면접 backend `:8083`, 알림 서비스 `:8082`(모두 local 프로필), AI Worker `:8000`이 떠 있어야 한다. 테스트 계정은 Mailpit(`E2E_MAILPIT_URL`, 기본 `http://localhost:8025`)에서 인증 코드를 읽어 가입한다. frontend dev `:5173`은 떠 있으면 재사용한다. 테스트가 직접 부르는 API도 기본으로 이 주소를 거친다(`E2E_API_BASE_URL`).
 - AI Worker는 `E2E_LLM_MODE`(fake 기본·outage·real)에 맞는 LLM 설정으로 띄운다. 시작 점검이 worker `/health/llm`을 확인해 다르면 바로 실패한다. 모드 표는 e2e/README.md "LLM 모드".
 - 테스트 계정은 실행마다 UUID loginId(이메일도 고유)로 가입한다. 가짜 STT·미디어 기록기는 `e2e/support/`에 두고 앱 코드에 테스트용 분기를 넣지 않는다.
 - 산출물 `playwright-report/`, `test-results/`, `e2e/real-stt/fixtures/`(합성 음성)는 커밋하지 않는다.
@@ -76,14 +76,14 @@ npm run test:e2e:real-stt        # 실제 Web Speech API 인식 (Google Chrome·
 
 | 키 | 기본값(로컬) | 설명 |
 | --- | --- | --- |
-| `VITE_API_BASE_URL` | `http://localhost:5173` | Core API 주소. Refresh Token 쿠키가 실리도록 화면과 같은 출처로 두고, dev 서버가 `/api`를 backend(`API_PROXY_TARGET`, 기본 `http://localhost:8080`)로, 그중 `/api/v1/notifications`는 알림 서비스(`NOTIFICATION_PROXY_TARGET`, 기본 `http://localhost:8082`)로 넘긴다 |
-| `VITE_OAUTH2_BASE_URL` | `http://localhost:8080` | Google 로그인 시작 주소(Google에 등록한 API 주소). 비어 있으면 `VITE_API_BASE_URL` |
+| `VITE_API_BASE_URL` | `http://localhost:5173` | API 주소. Refresh Token 쿠키가 실리도록 화면과 같은 출처로 둔다. dev 서버가 `/api/v1/auth`·`/api/v1/users`·`/api/v1/admin`은 계정 서비스(`ACCOUNT_PROXY_TARGET`, 기본 `http://localhost:8080`)로, `/api/v1/notifications`는 알림 서비스(`NOTIFICATION_PROXY_TARGET`, 기본 `http://localhost:8082`)로, 나머지 `/api`는 면접 backend(`API_PROXY_TARGET`, 기본 `http://localhost:8083`)로 넘긴다 |
+| `VITE_OAUTH2_BASE_URL` | `http://localhost:8080` | Google 로그인 시작 주소(Google에 등록한 계정 서비스 주소). 비어 있으면 `VITE_API_BASE_URL`, 그 값이 로컬 기본값(`http://localhost:5173`)이면 `http://localhost:8080` |
 
-- `API_PROXY_TARGET`·`NOTIFICATION_PROXY_TARGET`은 `.env.local`이 아니라 셸 환경변수로 준다(예: `API_PROXY_TARGET=http://localhost:8081 NOTIFICATION_PROXY_TARGET=http://localhost:8081 npm run dev`). k3d처럼 Ingress가 경로를 나누는 곳을 볼 때는 둘 다 바꾼다.
+- `ACCOUNT_PROXY_TARGET`·`API_PROXY_TARGET`·`NOTIFICATION_PROXY_TARGET`은 `.env.local`이 아니라 셸 환경변수로 준다(예: `ACCOUNT_PROXY_TARGET=http://localhost:8081 API_PROXY_TARGET=http://localhost:8081 NOTIFICATION_PROXY_TARGET=http://localhost:8081 npm run dev`). k3d처럼 Ingress가 경로를 나누는 곳을 볼 때는 셋 다 바꾼다.
 - `VITE_*` 변수는 빌드 시 번들에 들어가는 공개값이다. 비밀값을 넣지 않는다.
-- 컨테이너(nginx, 포트 8080)는 `VITE_API_BASE_URL`·`VITE_OAUTH2_BASE_URL` 대신 실행 때 `API_BASE_URL`·`OAUTH2_BASE_URL`로 `/config.js`(`window.__APP_CONFIG__`)를 만든다. 우선순위는 런타임 `config.js` → `VITE_API_BASE_URL` → `http://localhost:8080`(`src/lib/runtime-config.ts`). nginx는 `/etc/nginx/proxy.d/*.conf`가 있으면 `server` 블록에서 읽는다(compose의 `/api` 프록시. 규칙은 infra 레포에 둔다). 빌드·실행·nginx 설정은 [docs/docker.md](docs/docker.md).
+- 컨테이너(nginx, 포트 8080)는 `VITE_API_BASE_URL`·`VITE_OAUTH2_BASE_URL` 대신 실행 때 `API_BASE_URL`·`OAUTH2_BASE_URL`로 `/config.js`(`window.__APP_CONFIG__`)를 만든다. 우선순위는 런타임 `config.js` → `VITE_API_BASE_URL` → `http://localhost:5173`(`src/lib/runtime-config.ts`). nginx는 `/etc/nginx/proxy.d/*.conf`가 있으면 `server` 블록에서 읽는다(compose의 `/api` 프록시. 규칙은 infra 레포에 둔다). 빌드·실행·nginx 설정은 [docs/docker.md](docs/docker.md).
 - Claude는 `.env`를 읽지 않고(권한 규칙으로 차단) 커밋하지 않는다. 차단 대상은 `.claude/settings.json` deny의 `.env`·`.env.local`·`.env.*.local`·`.env.development`·`.env.production`·`.env.test`(이웃 레포 같은 이름 포함)이고, 키 목록 원본인 `.env.example`은 읽을 수 있다. 새 env 파일 이름을 쓰면 deny에도 추가한다.
-- backend `local` 프로필 기본값과 맞춘다: 프론트 주소 `http://localhost:5173`(CORS 허용 origin), OAuth 로그인 후 리다이렉트 `http://localhost:5173/oauth2/callback`, Core API `http://localhost:8080`. 포트·경로를 바꾸면 backend의 `CORS_ALLOWED_ORIGINS`·`OAUTH2_REDIRECT_URI`도 바꿔야 한다.
+- 각 서비스 `local` 프로필 기본값과 맞춘다: 프론트 주소 `http://localhost:5173`(CORS 허용 origin), OAuth 로그인 후 리다이렉트 `http://localhost:5173/oauth2/callback`, 계정 서비스 `http://localhost:8080`, 면접 backend `http://localhost:8083`. 포트·경로를 바꾸면 각 서비스의 `CORS_ALLOWED_ORIGINS`와 계정 서비스의 `OAUTH2_REDIRECT_URI`도 바꿔야 한다.
 
 ## 프로젝트 구조
 
@@ -147,7 +147,7 @@ docs/                    # docker.md
 
 ### 로그·보안
 - 토큰·답변 원문·개인정보를 `console.*`로 남기지 않는다. 디버그 로그는 커밋 전에 지운다.
-- 요청마다 `X-Trace-Id`를 붙이면 backend 로그와 연결된다. (계약에 정의된 경우)
+- 요청마다 `X-Trace-Id`를 붙이면 서버 로그와 연결된다. (계약에 정의된 경우)
 
 ## 커밋 규칙
 
@@ -169,7 +169,7 @@ docs/                    # docker.md
   - API 계약: `src/api/` 요청·응답 타입·에러 처리가 contracts.md(3-2 문서)와 일치하는가
   - 인증·SSE: 토큰 저장·갱신, OAuth 리다이렉트, SSE 재연결·상태 재조회
   - 브라우저 API: 카메라·마이크·STT 권한 거부·미지원 처리와 cleanup
-  - 라우트: 경로 추가·변경, OAuth 리다이렉트 경로(backend `OAUTH2_REDIRECT_URI`와 일치)
+  - 라우트: 경로 추가·변경, OAuth 리다이렉트 경로(계정 서비스 `OAUTH2_REDIRECT_URI`와 일치)
   - 설정·의존성: 새 환경변수(`.env.example`·`src/vite-env.d.ts`), 빌드·의존성 파일, `shadcn/ui` 원본 컴포넌트 수정
 - API 계약·인증·SSE에 닿는 변경은 PR 전에 `contract-reviewer` 서브에이전트로 검토하고, 지적을 반영한다. 구현은 작업 세션(워커)이 직접 한다.
 - 화면 변경이면 브라우저(`npm run dev`)에서 확인한 화면·상태(Loading/Empty/Error, 권한 거부 등)를 본문에 적는다. 확인하지 않았으면 "브라우저 미확인"으로 적는다. 화면 변경이 없으면 "해당 없음"으로 적는다.
