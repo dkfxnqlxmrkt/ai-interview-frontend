@@ -111,7 +111,7 @@ docker compose --profile app --profile web stop frontend   # frontend만 중지 
 | `API_BASE_URL` | `http://localhost:5173`. 화면과 같은 출처로 부르고 nginx가 넘긴다. 브라우저가 부르는 주소라 compose 네트워크 이름(`backend`)이 아니라 호스트 기준 주소다 |
 | `OAUTH2_BASE_URL` | `http://localhost:8080`. Google에 등록한 계정 서비스 주소 |
 | 프록시 규칙 | infra가 파일을 `/etc/nginx/proxy.d/`에 읽기 전용으로 붙인다. `/api/v1/auth`·`/api/v1/users`·`/api/v1/admin` → 계정 서비스, `/api/v1/notifications` → 알림 서비스, 나머지 `/api` → 면접 backend (위 "추가 설정") |
-| 의존 | `backend`가 healthy가 된 뒤 시작한다 |
+| 의존 | `account`와 `backend`가 healthy가 된 뒤 시작한다 |
 | healthcheck | `wget`으로 `http://127.0.0.1:8080/healthz` |
 
 - **Vite dev 서버(`npm run dev`)와 5173을 동시에 쓸 수 없다.** 평소 개발은 dev 서버를 쓰고, 컨테이너를 띄웠다면 `stop frontend` 후 dev 서버를 띄운다. 반대로 dev 서버가 떠 있으면 frontend 컨테이너가 포트를 잡지 못해 시작하지 않는다.
