@@ -1,6 +1,6 @@
 // 시나리오 8 (모든 모드, AIS-84): 회원가입 이메일 인증(Mailpit에서 코드 읽기) → 가입 → 대기실,
 // Google 계정 연결 비밀번호 확인 화면(/oauth2/callback?linkToken=)
-// Google 실제 로그인은 자동화할 수 없어 linkToken 화면만 확인한다: 없는 토큰은 실제 backend로, 연결 성공은 API 응답을 바꿔서
+// Google 실제 로그인은 자동화할 수 없어 linkToken 화면만 확인한다: 없는 토큰은 실제 계정 서비스로, 연결 성공은 API 응답을 바꿔서
 import { expect, test } from './fixtures'
 import { newTestAccount } from './support/api'
 import { readVerificationCode } from './support/mailpit'
@@ -75,7 +75,7 @@ test('Google 계정 연결: 비밀번호 확인이 성공하면 로그인해 대
   account,
   tokens,
 }) => {
-  // 실제 linkToken은 Google 로그인에서만 나온다. 연결 API 응답을 이 계정의 실제 토큰으로 바꿔 이후 흐름(프로필 조회)은 실제 backend로 확인한다
+  // 실제 linkToken은 Google 로그인에서만 나온다. 연결 API 응답을 이 계정의 실제 토큰으로 바꿔 이후 흐름(프로필 조회)은 실제 계정 서비스로 확인한다
   let body: unknown
   await page.route('**/api/v1/auth/oauth2/link', async (route) => {
     if (route.request().method() !== 'POST') return route.fallback()

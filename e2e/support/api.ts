@@ -1,11 +1,12 @@
-// Core API 직접 호출 (테스트 계정 준비용). 화면 흐름은 page로 검증하고, 여기서는 준비 단계만 한다.
+// 계정·면접 API 직접 호출 (테스트 계정 준비용). 화면 흐름은 page로 검증하고, 여기서는 준비 단계만 한다.
 import { randomBytes, randomUUID } from 'node:crypto'
 import type { APIRequestContext, APIResponse } from '@playwright/test'
 import { readVerificationCode } from './mailpit'
 
-export const API_BASE_URL = process.env.E2E_API_BASE_URL ?? 'http://localhost:8080'
+/** 계정·면접 API를 경로로 나눠 주는 주소. 기본은 화면 출처(dev 프록시·compose nginx), k3d는 Ingress */
+export const API_BASE_URL = process.env.E2E_API_BASE_URL ?? 'http://localhost:5173'
 
-/** backend가 Refresh Token을 담는 HttpOnly 쿠키 이름 (3-2 문서 1-1 "쿠키") */
+/** 계정 서비스가 Refresh Token을 담는 HttpOnly 쿠키 이름 (3-2 문서 1-1 "쿠키") */
 export const REFRESH_COOKIE_NAME = 'ais_refresh_token'
 
 /** 앱 주소(baseURL)의 브라우저 쿠키로 넣을 Refresh Token. 만료를 주지 않으면 세션 쿠키다 */

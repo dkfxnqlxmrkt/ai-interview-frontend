@@ -5,14 +5,14 @@ import type { APIRequestContext } from '@playwright/test'
 
 export const MAILPIT_URL = process.env.E2E_MAILPIT_URL ?? 'http://localhost:8025'
 
-/** backend 인증 메일 제목 (3-2 문서 1-6·1-8). 같은 주소에 여러 메일이 오므로 제목으로 고른다 */
+/** 계정 서비스 인증 메일 제목 (3-2 문서 1-6·1-8). 같은 주소에 여러 메일이 오므로 제목으로 고른다 */
 export const MAIL_SUBJECTS = {
   signup: '[AI 면접] 가입 인증 코드',
   findLoginId: '[AI 면접] 아이디 찾기 인증 코드',
   resetPassword: '[AI 면접] 비밀번호 재설정 인증 코드',
 } as const
 
-/** backend 인증 메일 본문 한 줄 `인증 코드: 123456` (3-2 문서 1-6) */
+/** 계정 서비스 인증 메일 본문 한 줄 `인증 코드: 123456` (3-2 문서 1-6) */
 const CODE_PATTERN = /인증 코드: (\d{6})/
 
 type SearchResult = { messages: { ID: string }[] }

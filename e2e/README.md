@@ -1,21 +1,23 @@
 # E2E 테스트 (Playwright)
 
-실제 Core API·알림 서비스·AI Worker와 함께 브라우저에서 핵심 화면 흐름을 검증한다. 단위 테스트(Vitest, `src/**/*.test.ts(x)`)와 분리되어 있다.
+실제 계정 서비스·면접 backend·알림 서비스·AI Worker와 함께 브라우저에서 핵심 화면 흐름을 검증한다. 단위 테스트(Vitest, `src/**/*.test.ts(x)`)와 분리되어 있다.
 
 ## 실행 전제
 
 | 구성 | 주소 | 기동 |
 | --- | --- | --- |
 | infra (PostgreSQL·Kafka) | `localhost:5432`, `localhost:9092` | `ai-interview-infra`의 docker compose |
-| backend (local 프로필) | `http://localhost:8080` | `ai-interview-backend` README (예: `./gradlew bootRun`) |
+| 계정 서비스 (local 프로필) | `http://localhost:8080` | `ai-interview-account` README. 가입·로그인·프로필·인증 메일 |
+| 면접 backend (local 프로필) | `http://localhost:8083` | `ai-interview-backend` README (예: `./gradlew bootRun`) |
 | 알림 서비스 (local 프로필) | `http://localhost:8082` | `ai-interview-notification`에서 `./gradlew bootRun --args='--spring.profiles.active=local'`. 화면 알림(SSE)을 보낸다. 없으면 알림을 기다리는 시나리오 2·3·4가 실패한다 |
 | AI Worker | `http://localhost:8000` | LLM 모드에 맞춰 띄운다 (아래 "LLM 모드") |
 | frontend dev | `http://localhost:5173` | 이미 떠 있으면 재사용, 없으면 Playwright가 `npm run dev`로 띄운다 |
 
 - 처음 한 번: `npx playwright install chromium` (sudo 불필요, `~/.cache/ms-playwright`)
 - real-stt는 설치된 Google Chrome(`channel: 'chrome'`)을 쓴다.
-- 주소를 바꾸려면 `E2E_BASE_URL`(frontend), `E2E_API_BASE_URL`(backend), `E2E_WORKER_BASE_URL`(AI Worker), `E2E_MAILPIT_URL`(Mailpit) 환경변수.
-- 테스트 계정은 가입 절차 그대로 만든다(AIS-84): 인증 코드 요청 → Mailpit에서 코드 읽기(`support/mailpit.ts`, 제목으로 메일을 고르고 본문 `인증 코드: 123456`) → 확인 → 가입. backend가 메일을 보내는 Mailpit이 떠 있어야 한다. 기본값은 infra compose `http://localhost:8025`, k3d E2E Job은 `http://mailpit.app.svc:8025`, 호스트에서 k3d를 볼 때는 `http://mail.localhost:8081`. 같은 이메일 재요청은 60초 제한이라 계정마다 새 이메일을 쓴다.
+- 주소를 바꾸려면 `E2E_BASE_URL`(frontend), `E2E_API_BASE_URL`(테스트가 직접 부르는 API), `E2E_WORKER_BASE_URL`(AI Worker), `E2E_MAILPIT_URL`(Mailpit) 환경변수.
+- `E2E_API_BASE_URL` 하나로 계정과 면접 API를 모두 부른다. 그래서 경로를 나눠 주는 주소여야 한다: 기본값은 화면 출처 `http://localhost:5173`(dev 프록시·compose nginx), k3d는 Ingress 주소.
+- 테스트 계정은 가입 절차 그대로 만든다(AIS-84): 인증 코드 요청 → Mailpit에서 코드 읽기(`support/mailpit.ts`, 제목으로 메일을 고르고 본문 `인증 코드: 123456`) → 확인 → 가입. 계정 서비스가 메일을 보내는 Mailpit이 떠 있어야 한다. 기본값은 infra compose `http://localhost:8025`, k3d E2E Job은 `http://mailpit.app.svc:8025`, 호스트에서 k3d를 볼 때는 `http://mail.localhost:8081`. 같은 이메일 재요청은 60초 제한이라 계정마다 새 이메일을 쓴다.
 
 ### k3d 대상 실행
 
@@ -90,7 +92,7 @@ fake·outage 모드는 질문이 고정 문장이거나 지식 베이스 본질�
 | `global-setup.ts` | 시작 점검: worker `/health/llm`이 `E2E_LLM_MODE` 기대값과 같은지 |
 | `support/llm-mode.ts` | 모드 정의, `/health/llm` 기대값, worker 기동 명령, 모드별 대기 한도, 제외 태그 |
 | `support/interview.ts` | 대기실 카메라 재생 확인, 세션 생성(`startInterview`), 질문 표시 확인, 가짜 STT로 남은 모든 문항 답변·종료(`answerAllQuestions`), 남은 시간 읽기(`remainingSec`) |
-| `support/sessions.ts` | 데이터 준비용 Core API 호출: 세션 생성(`createSessionApi`), 모든 문항 답변(`answerAllApi`), `finishApi`, 면접 한 번 끝까지(`runInterviewApi`), 이력 조회(`listSessionsApi`) |
+| `support/sessions.ts` | 데이터 준비용 면접 API 호출: 세션 생성(`createSessionApi`), 모든 문항 답변(`answerAllApi`), `finishApi`, 면접 한 번 끝까지(`runInterviewApi`), 이력 조회(`listSessionsApi`) |
 | `support/report.ts` | 면접 종료 뒤 리포트 결과 확인: 세션 조회 API(`waitForSessionOutcome`) + 결과 화면·SSE 알림(`expectReportOutcome`), FAILED 재분석(`requestReanalysis`) |
 | `scenario-1-login-lobby.spec.ts` | (모든 모드) 화면 폼 로그인 → 카메라 재생·마이크 레벨 → 직군·경력 → 세션 생성 → 첫 질문·`Q1 / maxQuestions` / (AIS-86) 로그인 상태 유지 체크 안 함 → 새 탭(같은 context)은 로그인 화면, 체크 → 새 탭에서도 `/history` 유지 |
 | `scenario-2-interview-loop.spec.ts` | (`@fake`) 발화 → 침묵 카운트다운 → 자동 제출 202 → Q2 꼬리 질문 배지(필수) → `maxQuestions` → 마지막 202 뒤 `finish` → `/report/:id` → 트랙·STT 정리 → 문항 `analysisStatus` `COMPLETED`·세션 `COMPLETED` → SSE `REPORT_READY` 알림·리포트 대시보드. 두 번째 테스트: 종료 확인창 포커스·Esc 취소 → 모든 문항을 빈 답변 확인창으로 넘김 → `finish` 202 `NO_ANSWER` → 리포트 화면·이력에 `답변이 없어 종료됨` |
@@ -98,7 +100,7 @@ fake·outage 모드는 질문이 고정 문장이거나 지식 베이스 본질�
 | `scenario-4-history-notifications.spec.ts` | 이력·리포트 접근·알림 (아래 "이력·알림 검사") |
 | `scenario-5-profile.spec.ts` | (모든 모드) 계정 설정(`/account`) 내 프로필 조회·수정·중복 전화번호 (아래 "프로필 검사") |
 | `scenario-6-voice-only.spec.ts` | (`@fake`) 일반 사용자: 텍스트 입력 없음, 음성 인식 막힘 → 시간은 계속 흐름 → 다시 연결 → 인식 내용 유지 / 카메라 끊김 → 다시 연결 → 미리보기 복구, 음성 인식 유지 / 미지원 브라우저의 대기실 차단 / 관리자(`/users/me` 응답의 `role`만 `ROLE_ADMIN`으로 바꿈): 미지원 브라우저에서 시작해 텍스트로 답변 제출 |
-| `scenario-8-signup-email.spec.ts` | (모든 모드, AIS-84) 화면 회원가입: 인증 코드 받기 → 재발송 60초 표시 → 틀린 코드 안내 → Mailpit 코드로 확인 → 비밀번호 확인 불일치 안내·버튼 꺼짐(AIS-90) → 가입 → `/setup` / 이미 가입된 이메일은 로그인 탭 안내 / `/oauth2/callback?linkToken=`: 없는 토큰은 실제 backend `401 INVALID_OAUTH2_LINK_TOKEN` → 로그인 화면 안내, 연결 성공은 `oauth2/link` 응답만 이 계정의 실제 토큰으로 바꿔 `/setup`까지 (Google 실제 로그인은 사람 확인) |
+| `scenario-8-signup-email.spec.ts` | (모든 모드, AIS-84) 화면 회원가입: 인증 코드 받기 → 재발송 60초 표시 → 틀린 코드 안내 → Mailpit 코드로 확인 → 비밀번호 확인 불일치 안내·버튼 꺼짐(AIS-90) → 가입 → `/setup` / 이미 가입된 이메일은 로그인 탭 안내 / `/oauth2/callback?linkToken=`: 없는 토큰은 실제 계정 서비스 `401 INVALID_OAUTH2_LINK_TOKEN` → 로그인 화면 안내, 연결 성공은 `oauth2/link` 응답만 이 계정의 실제 토큰으로 바꿔 `/setup`까지 (Google 실제 로그인은 사람 확인) |
 | `scenario-9-account-recovery.spec.ts` | (모든 모드, AIS-85) 아이디 찾기: 코드 받기(가입 여부를 단정하지 않는 안내) → Mailpit 코드(제목 `[AI 면접] 아이디 찾기 인증 코드`) → 아이디 표시 → 로그인 탭에 채움 / 비밀번호 찾기: 아이디·이메일 → 코드(`[AI 면접] 비밀번호 재설정 인증 코드`) → 새 비밀번호 → 이전 비밀번호 API 로그인 `401` → 새 비밀번호로 화면 로그인 → `/setup` / 계정 설정(`/account`) 비밀번호 변경 → 로그인 화면·안내 → 다른 기기 Refresh Token 폐기 확인 → 새 비밀번호로 다시 로그인 → `/account` |
 | `scenario-10-withdrawal.spec.ts` | (모든 모드, AIS-87) 계정 설정(`/account`) 회원 탈퇴: 틀린 비밀번호 안내 → 탈퇴 → 로그인 화면·안내, 다른 탭도 로그아웃 → 같은 계정 API 로그인 `401` → 같은 아이디·이메일로 재가입 |
 | `scenario-7-resume.spec.ts` | (`@fake`) Q2에서 탭을 닫음 → 새 탭 이력의 `진행 중` 행(24시간 안내) → 이어하기 → 나가 있던 만큼 줄어든 남은 시간 → 끝까지 답변 → 리포트 `COMPLETED` / 발화 뒤 새로고침 → 인식한 답변과 남은 시간 유지 → 이어 말해 제출한 `answerText`에 새로고침 전 내용 포함 |

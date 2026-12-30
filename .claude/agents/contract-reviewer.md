@@ -16,7 +16,7 @@ model: sonnet
 
 1. `.claude/references/contracts.md` — 1차 기준
 2. 판단이 애매하거나 contracts.md가 오래됐다고 의심되면 Confluence 원본을 확인한다. (cloudId `f5461b81-bba9-46ec-99f0-135d53349543`, 페이지 ID는 contracts.md 표). 원본과 요약이 다르면 그 차이도 보고한다.
-3. 동작 확인이 필요하면 backend 코드(`../ai-interview-backend`)를 읽는다. 계약과 backend가 다르면 그 차이를 보고한다.
+3. 동작 확인이 필요하면 서버 코드(로그인·회원은 `../ai-interview-account`, 면접은 `../ai-interview-backend`)를 읽는다. 계약과 backend가 다르면 그 차이를 보고한다.
 4. 이슈 DoD — 위임 프롬프트에 이슈 키가 있으면 `getJiraIssue`로 확인한다.
 5. `CLAUDE.md` 개발 규칙
 
@@ -29,7 +29,7 @@ model: sonnet
 
 **인증·SSE**
 - 토큰 저장·주입·갱신이 한 곳에서만 일어나는가, 동시 `401`에서 갱신이 중복되지 않는가, 갱신 실패 처리
-- OAuth 리다이렉트 경로가 backend 설정(`/oauth2/callback`)과 같은가
+- OAuth 리다이렉트 경로가 계정 서비스 설정(`/oauth2/callback`)과 같은가
 - SSE `Authorization` 헤더, `401` 갱신 후 재연결, 재연결 뒤 상태 재조회, 화면 이탈 시 연결 종료
 
 **면접 루프**

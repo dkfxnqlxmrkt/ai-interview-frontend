@@ -2,7 +2,7 @@ import { defineConfig, devices } from '@playwright/test'
 import { currentLlmMode, excludedModeTags, MODE_LIMITS } from './e2e/support/llm-mode'
 import { REAL_STT_WAV } from './e2e/support/paths'
 
-// E2E 테스트 설정. 실제 Core API(backend)·AI Worker가 떠 있어야 한다 (e2e/README.md).
+// E2E 테스트 설정. 실제 계정 서비스·면접 backend·알림 서비스·AI Worker가 떠 있어야 한다 (e2e/README.md).
 // - chromium: 기본 시나리오 (npm run test:e2e). 가짜 SpeechRecognition을 주입한다.
 // - real-stt: Google Chrome의 실제 Web Speech API 인식 (npm run test:e2e:real-stt). 기본 실행에서 제외한다.
 // - LLM 모드(E2E_LLM_MODE=fake|outage|real, 기본 fake): 시작 전에 worker 모드를 확인하고(globalSetup),
@@ -64,7 +64,7 @@ export default defineConfig({
       },
     },
   ],
-  // dev 서버가 이미 떠 있으면 그대로 쓴다 (strictPort 5173). backend·Worker는 띄우지 않는다
+  // dev 서버가 이미 떠 있으면 그대로 쓴다 (strictPort 5173). 서버들은 띄우지 않는다
   webServer: {
     command: 'npm run dev',
     url: BASE_URL,

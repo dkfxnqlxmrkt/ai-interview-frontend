@@ -50,7 +50,8 @@ Confluence AIS 스페이스 설계 문서에서 프론트엔드가 쓰는 부분
 
 ### 1-1. Base URL·인증 헤더
 
-- Base URL: `VITE_API_BASE_URL` (로컬 `http://localhost:8080`). 모든 REST 경로는 `/api/v1/...`, OAuth 시작만 `/oauth2/authorization/google`
+- Base URL: `VITE_API_BASE_URL` (화면과 같은 출처, 로컬 `http://localhost:5173`). 모든 REST 경로는 `/api/v1/...`, OAuth 시작만 `{VITE_OAUTH2_BASE_URL}/oauth2/authorization/google`(로컬 `http://localhost:8080`)
+- 받는 서비스: `/api/v1/auth`·`/api/v1/users`·`/api/v1/admin`·OAuth는 계정 서비스, `/api/v1/notifications`는 알림 서비스, 나머지 `/api`는 면접 backend. Ingress·compose nginx·dev 프록시가 경로로 나눈다(2-1 문서 5-5)
 - 인증이 필요한 모든 API와 SSE: `Authorization: Bearer {accessToken}`
 - 권한: `Public` / `ROLE_USER` / `ROLE_ADMIN` (관리자 API는 프론트 범위 밖)
 
@@ -77,7 +78,7 @@ Set-Cookie: ais_refresh_token=...; Path=/api/v1/auth; HttpOnly; SameSite=Strict;
 
 - `expiresIn`: Access Token 유효 시간(초)
 - **Rotation:** 재발급할 때마다 Access Token과 Refresh Token 쿠키를 둘 다 새로 받는다(쿠키는 브라우저가 교체).
-- **요청 주소:** REST·SSE는 화면과 같은 출처의 `/api/**`로 부른다(쿠키가 실리고 CORS 불필요, 로컬 k3d `http://app.localhost:8081/api/...`). Google 로그인 시작은 Google에 등록한 API 주소(`oauth2BaseUrl`, 로컬 k3d `http://localhost:8081`)를 쓴다.
+- **요청 주소:** REST·SSE는 화면과 같은 출처의 `/api/**`로 부른다(쿠키가 실리고 CORS 불필요, 로컬 k3d `http://app.localhost:8081/api/...`). Google 로그인 시작은 Google에 등록한 계정 서비스 주소(`oauth2BaseUrl`, 로컬 k3d `http://localhost:8081`)를 쓴다.
 - **재사용 유예:** 교체된 직전 토큰이 10초 안에 다시 오면 재사용으로 보지 않는다(겹침 1회). 탭 간 갱신은 Web Locks로 한 번에 하나씩 한다.
 - **재사용 탐지:** 이미 폐기된 Refresh Token으로 재발급을 요청하면 서버가 탈취로 보고 해당 사용자의 Refresh Token을 **모두** 폐기한다 → 다시 로그인해야 함. 따라서 동시에 여러 요청이 401을 받아도 **refresh는 한 번만** 호출하고 나머지는 그 결과를 기다리게 한다(단일 비행 처리).
 - 인터셉터 흐름: `401 INVALID_TOKEN` → refresh 1회 → 원 요청 재시도. refresh가 `401`이면 토큰을 지우고 `/login`으로 보낸다. (미사용 만료·최대 기한 경과도 `401 INVALID_TOKEN`)
@@ -180,9 +181,9 @@ Set-Cookie: ais_refresh_token=...; Path=/api/v1/auth; HttpOnly; SameSite=Strict;
 
 토큰을 URL에 노출하지 않도록 일회용 코드만 리다이렉트로 받는다.
 
-1. 프론트가 `window.location`을 `{VITE_API_BASE_URL}/oauth2/authorization/google`로 이동 → Google 로그인·동의
-2. Google → Core API `/login/oauth2/code/google` 콜백 → 사용자 조회·연결·신규 가입 (프론트 무관)
-3. Core API가 `{OAUTH2_REDIRECT_URI}?code={일회용 코드}`로 리다이렉트. 로컬 `OAUTH2_REDIRECT_URI` = `http://localhost:5173/oauth2/callback`. **코드 유효 60초**
+1. 프론트가 `window.location`을 `{VITE_OAUTH2_BASE_URL}/oauth2/authorization/google`로 이동 → Google 로그인·동의
+2. Google → 계정 서비스 `/login/oauth2/code/google` 콜백 → 사용자 조회·연결·신규 가입 (프론트 무관)
+3. 계정 서비스가 `{OAUTH2_REDIRECT_URI}?code={일회용 코드}`로 리다이렉트. 로컬 `OAUTH2_REDIRECT_URI` = `http://localhost:5173/oauth2/callback`. **코드 유효 60초**
 4. 프론트 `/oauth2/callback`에서 `POST /api/v1/auth/oauth2/token {code, rememberMe}` → 토큰 저장 → `/setup`(또는 원래 가려던 화면)
    - 코드는 사용 즉시 삭제 → 같은 코드로 다시 요청하면 `401 INVALID_AUTHORIZATION_CODE`. React StrictMode 개발 모드의 effect 이중 실행으로 **두 번 교환하지 않도록** 막는다.
    - 교환 후 URL에서 `code`를 지운다 (`replace` 이동).

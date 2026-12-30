@@ -1,4 +1,4 @@
-// 내 프로필(3-2 문서 1-5) 표시 라벨과 수정 폼 검증. 검증 규칙은 backend UpdateRequest와 같게 둔다.
+// 내 프로필(3-2 문서 1-5) 표시 라벨과 수정 폼 검증. 검증 규칙은 계정 서비스 UpdateRequest와 같게 둔다.
 import type { Gender, UpdateUserRequest, UserResponse } from '@/api/types'
 
 export const PROFILE_FIELDS = ['name', 'phoneNumber', 'birthDate', 'gender'] as const

@@ -197,7 +197,7 @@ describe('로그인 폼', () => {
     expect(router.state.location.pathname).toBe('/login')
   })
 
-  it('가입 폼 입력 제한을 backend 검증과 맞춘다', async () => {
+  it('가입 폼 입력 제한을 계정 서비스 검증과 맞춘다', async () => {
     renderLogin()
     await userEvent.click(await screen.findByRole('tab', { name: '회원가입' }))
     const loginId = screen.getByLabelText('아이디')
