@@ -1,8 +1,8 @@
 // 시나리오 3 (outage 모드): LLM 장애에서 면접이 계속되고, 면접을 끝낸 뒤 세션이 FAILED가 된다
 // worker가 LLM_PROVIDER=ollama, OLLAMA_BASE_URL=http://127.0.0.1:1(닫힌 포트)로 떠 있어야 한다 (support/llm-mode.ts)
 // - 꼬리 질문 차례(Q2)에 LLM 호출이 즉시 실패해 본질문(MAIN)으로 대체된다. [꼬리 질문] 배지가 나오지 않는다
-// - 문항 채점·리포트 생성이 재시도 뒤 DLQ로 가고, 세션 status가 FAILED가 된다
-//   (ai-interview-worker/docs/e2e-llm-modes.md "outage 모드 예상 시간": 처리 시작부터 약 25~30초, 상한 약 85초)
+// - 문항 채점이 재시도 뒤 DLQ로 가고, 세션 status가 FAILED가 된다 (걸리는 시간은 README "LLM 모드")
+// - 새 이벤트 흐름은 채점이 하나라도 최종 실패하면 바로 FAILED라서 그때 다른 문항은 ANALYZING일 수 있다
 // - 화면은 SSE REPORT_FAILED로 실패 안내·재분석 버튼이 뜨고, 재분석을 누르면 finish 202 → 분석 대기 화면(세션 ANALYZING)
 import { expect, test } from './fixtures'
 import { installFakeSpeechRecognition, runningRecognitions } from './support/fake-speech'
@@ -48,9 +48,9 @@ test(
         timeoutMs: SESSION_FAILED_TIMEOUT_MS,
       },
     )
-    for (const qa of detail.qaLogs) {
-      expect(qa.analysisStatus, `Q${qa.step} 채점 실패`).toBe('FAILED')
-    }
+    const analysis = detail.qaLogs.map((qa) => qa.analysisStatus)
+    expect(analysis, '채점에 실패한 문항').toContain('FAILED')
+    expect(analysis, '채점에 성공한 문항 없음').not.toContain('COMPLETED')
 
     const sinceFinishMs = Date.now() - finishedAt
 
